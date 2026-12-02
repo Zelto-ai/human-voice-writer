@@ -6,7 +6,9 @@ from typing import Any, Callable
 from . import config
 from .backends import Backend, get_backend
 from .factlock import check, mask, unmask
-from .prompts import SPLIT, messages, norm_channel, split_parts
+from . import channels as ch_
+from . import config
+from .prompts import SPLIT, messages, split_parts
 
 TEMPS = [0.7, 0.8, 0.9, 1.0, 0.6, 1.1]
 
@@ -47,13 +49,23 @@ def rewrite(backend: Backend, build: Callable[[str], list[dict]], draft: str, n:
 
 
 def format_variant(text: str, channel: str) -> dict:
+    """Message channels can come back as several messages; posts and email are one block."""
     v: dict[str, Any] = {"text": text.replace(f"\n{SPLIT}\n", "\n\n").replace(SPLIT, "\n")}
-    if channel in ("whatsapp", "slack"):
+    if ch_.kind(channel) == "message":
         v["messages"] = split_parts(text) or [text]
     return v
 
 
-def humanize(message: str, channel: str = "email", model: str | None = None, n: int = 1,
+def known_channels(rec: dict | None = None) -> dict[str, dict]:
+    """Channels the model learned (from its training data), with kind and burst share."""
+    if rec and rec.get("channels"):
+        return rec["channels"]
+    import json
+    p = config.dataset_dir() / "stats.json"
+    return json.loads(p.read_text()).get("channels", {}) if p.exists() else {}
+
+
+def humanize(message: str, channel: str = "message", model: str | None = None, n: int = 1,
              context: list[str] | None = None, max_tries: int = 4) -> dict[str, Any]:
     if not message or not message.strip():
         return {"ok": False, "error": "empty message"}
@@ -61,12 +73,13 @@ def humanize(message: str, channel: str = "email", model: str | None = None, n: 
     if not rec:
         return {"ok": False, "error": "No trained model yet. Run the setup (voice_setup → voice_prepare → voice_train).",
                 "original": message}
-    ch = norm_channel(channel)
+    ch = ch_.resolve(channel, known_channels(rec))
     backend = backend_for(rec)
     res = rewrite(backend, lambda d: messages(d, ch, context), message, n=n, max_tries=max(max_tries, n))
     if res["good"]:
         variants = [{**format_variant(g["text"], ch), "fact_lock": g["fact_lock"]} for g in res["good"][:n]]
-        return {"ok": True, "model": rec["id"], "channel": ch, "variants": variants, "tries": res["tries"]}
+        return {"ok": True, "model": rec["id"], "channel": ch, "kind": ch_.kind(ch), "variants": variants,
+                "tries": res["tries"]}
     closest = min(res["bad"], key=lambda b: len(b["fact_lock"]["missing"]) + len(b["fact_lock"]["added"]))
     return {
         "ok": False, "model": rec["id"], "channel": ch, "tries": res["tries"],

@@ -9,12 +9,14 @@ array), one message per record:
    "from": "Sender Name",         # sender display name or handle
    "to": ["Recipient Name"],      # optional: other participants (helps de-identification)
    "thread": "conversation-id",   # optional: groups messages into a conversation (default: file name)
-   "channel": "email",            # email | linkedin | linkedin_post | whatsapp | slack | x | x_dm | sms | notes | other
+   "channel": "whatsapp",         # any name the agent picks (whatsapp, linkedin, imessage, slack, ...);
+                                  # generic defaults: message | post | email. Unknown names are messages.
    "ts": "2026-03-01T10:00:00Z",  # optional: ISO 8601 or unix seconds/ms
    "source": "gmail"}             # optional: free label for stats
 
 From here on it is all process: email cleanup (quoted replies, signatures), chat bursts (~2 min),
 context from the other side, user detection fallback, then de-identification in prepare.py.
+Channel kinds (voice/channels.py) decide behavior: message channels get bursts, email gets cleanup.
 """
 from __future__ import annotations
 
@@ -26,9 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-CHAT_CHANNELS = {"whatsapp", "slack", "x_dm", "sms", "imessage", "telegram", "signal", "discord", "chat", "teams"}
-CHANNEL_ALIASES = {"gmail": "email", "outlook": "email", "mail": "email", "twitter": "x", "wa": "whatsapp",
-                   "linkedin_dm": "linkedin", "post": "linkedin_post", "note": "notes", "docs": "notes"}
+from . import channels as ch_
 INVISIBLE = "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\ufeff"
 
 
@@ -188,7 +188,7 @@ def group_turns(msgs: list[Message], burst_seconds: int = 120, context_n: int = 
                 ctx.append(m.text)
                 ctx = ctx[-context_n:]
                 continue
-            bursty = m.channel in CHAT_CHANNELS
+            bursty = ch_.kind(m.channel) == "message"
             if cur and bursty and m.ts and last_ts and (m.ts - last_ts) <= burst_seconds:
                 cur.parts.append(m.text)
                 cur.names.extend(m.names)
@@ -246,12 +246,11 @@ def record_to_message(r: dict, default_thread: str) -> Message | None:
     text = r.get("text")
     if not isinstance(text, str):
         return None
-    channel = str(r.get("channel") or "other").strip().lower()
-    channel = CHANNEL_ALIASES.get(channel, channel)
+    channel = ch_.normalize(r.get("channel"))
     text = text.translate({ord(c): None for c in INVISIBLE})
     if re.search(r"<(p|div|br|span|html|body)\b", text, re.I):
         text = strip_html(text)
-    if channel == "email":
+    if ch_.kind(channel) == "email":
         text = clean_email_body(text)
     text = text.strip()
     if not text:
@@ -302,5 +301,5 @@ def import_all(raw: Path, user_ids: list[str]) -> tuple[list[Message], dict, lis
     for m in msgs:
         by_channel.setdefault(m.channel, []).append(m)
     for ch, ms in by_channel.items():
-        resolve_users(ms, user_ids, per="threads" if ch in CHAT_CHANNELS else "count")
+        resolve_users(ms, user_ids, per="threads" if ch_.kind(ch) == "message" else "count")
     return msgs, report, parsed

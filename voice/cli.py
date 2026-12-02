@@ -62,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
 
     h = sub.add_parser("humanize", help="rewrite a draft in your voice (arg or stdin)")
     h.add_argument("message", nargs="?")
-    h.add_argument("--channel", "-c", default="email")
+    h.add_argument("--channel", "-c", default="message",
+                   help="a channel from `voice status` (e.g. whatsapp, linkedin) or message / post / email")
     h.add_argument("--model")
     h.add_argument("-n", type=int, default=1)
     h.add_argument("--json", action="store_true", help="print the full JSON result")

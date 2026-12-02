@@ -3,22 +3,12 @@ from __future__ import annotations
 
 SPLIT = "<split>"  # separates messages in a WhatsApp/Slack burst
 
-CHANNELS = {"email", "linkedin", "linkedin_post", "slack", "whatsapp", "x", "x_dm", "notes"}
-CHANNEL_ALIASES = {"gmail": "email", "outlook": "email", "mail": "email", "li": "linkedin",
-                   "twitter": "x", "wa": "whatsapp", "sms": "whatsapp", "imessage": "whatsapp", "dm": "linkedin"}
-
 SYSTEM = (
     "You rewrite drafts so they read exactly like the user wrote them: their length, tone, punctuation, "
     "greetings and sign-offs. Keep every fact, name, number, link and the ask. Never add new facts. "
-    "Keep placeholders like <PERSON_1> unchanged. In chats, put <split> between separate messages. "
+    "Keep placeholders like <PERSON_1> unchanged. In chats and DMs, put <split> between separate messages. "
     "Output only the rewritten message."
 )
-
-
-def norm_channel(channel: str | None) -> str:
-    c = (channel or "email").strip().lower()
-    c = CHANNEL_ALIASES.get(c, c)
-    return c if c in CHANNELS else "email"
 
 
 def user_prompt(draft: str, channel: str, context: list[str] | None = None) -> str:

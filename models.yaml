@@ -101,8 +101,11 @@ models:
       nvidia8:  {status: "no", note: "cannot train; runs only in 4-bit"}
       nvidia16: {status: "ok", minutes: 30, quant: 4bit}
 
-# Local AI-text detector used by voice_eval. `heuristic` needs nothing extra.
-# Set `hf` to a local-capable classifier (needs transformers + torch) to use a model instead.
+# Local AI-text detector used by voice_eval: the mean of these classifiers (run on this machine).
+# Chosen by AUROC on 1,482 real messages vs AI-style rewrites (EN + ES): this pair 0.76, heuristic 0.59.
+# Set kind: heuristic to skip the models (no torch needed).
 detector:
-  kind: heuristic
-  hf: null
+  kind: ensemble
+  models:
+    - fakespot-ai/roberta-base-ai-text-detection-v1
+    - rasbt/ai-text-detector-modernbert

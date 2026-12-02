@@ -19,6 +19,7 @@ def voice_home(tmp_path, monkeypatch):
     monkeypatch.setenv("VOICE_HOME", str(home))
     monkeypatch.setenv("VOICE_BACKEND", "fake")
     monkeypatch.setenv("VOICE_HARDWARE", "mac16")
+    monkeypatch.setenv("VOICE_DETECTOR", "heuristic")  # tests never download detector weights
     from voice.backends import get_backend
     get_backend.cache_clear()
     return home

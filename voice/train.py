@@ -43,6 +43,11 @@ def parse_loss_line(line: str, losses: dict, recent: list) -> None:
         losses["val"] = v
 
 
+def _channels() -> dict:
+    p = config.dataset_dir() / "stats.json"
+    return json.loads(p.read_text()).get("channels", {}) if p.exists() else {}
+
+
 def _counts() -> dict[str, int]:
     d = config.dataset_dir()
     return {k: len(config.read_jsonl(d / f"{k}.jsonl")) for k in ("train", "valid", "test")}
@@ -101,6 +106,7 @@ def train(base_model: str | None = None, epochs: int = 3, learning_rate: float =
     rec = {"id": name, "catalog_id": mid, "repo": repo, "quant_4bit": quant, "backend": backend,
            "adapter_path": str(out), "epochs": epochs, "learning_rate": learning_rate, "rank": rank,
            "train_examples": files["train"], "loss": losses, "minutes": minutes,
+           "channels": _channels(),
            "trained_at": datetime.now().isoformat(timespec="seconds")}
     (out / "meta.json").write_text(json.dumps(rec, indent=2))
     st = config.load_state()

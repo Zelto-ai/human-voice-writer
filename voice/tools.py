@@ -37,10 +37,17 @@ def voice_eval(model: str | None = None, limit: int = 30, judge_answers: dict | 
     return evaluate(model=model, limit=limit, judge_answers=judge_answers, baseline_outputs=baseline_outputs)
 
 
-def voice_humanize(message: str, channel: str = "email", model: str | None = None, n: int = 1,
+def voice_humanize(message: str, channel: str = "message", model: str | None = None, n: int = 1,
                    context: list[str] | None = None) -> dict[str, Any]:
     from .humanize import humanize
     return humanize(message, channel=channel, model=model, n=n, context=context)
+
+
+def _learned_channels(st: dict) -> dict:
+    """Channels the default model learned; humanize accepts these names (plus message / post / email)."""
+    rec = next((m for m in st.get("models", []) if m["id"] == st.get("default_model")), None)
+    from .humanize import known_channels
+    return known_channels(rec)
 
 
 def voice_status() -> dict[str, Any]:
@@ -57,6 +64,7 @@ def voice_status() -> dict[str, Any]:
         "dataset": json.loads(stats_path.read_text()) if stats_path.exists() else None,
         "models": [{k: m.get(k) for k in ("id", "catalog_id", "minutes", "loss", "epochs", "eval")} for m in st.get("models", [])],
         "default_model": st.get("default_model"),
+        "channels": _learned_channels(st),
         "last_eval": st.get("last_eval"),
         "jobs": jobs,
     }

@@ -21,7 +21,7 @@ def _pip(*pkgs: str) -> tuple[bool, str]:
     return r.returncode == 0, (r.stderr or r.stdout)[-600:]
 
 
-def install_deps(backend: str | None, ner: bool = True) -> dict[str, Any]:
+def install_deps(backend: str | None, ner: bool = True, detector: bool = True) -> dict[str, Any]:
     res: dict[str, Any] = {}
     if backend == "mlx":
         if importlib.util.find_spec("mlx_lm"):
@@ -36,6 +36,14 @@ def install_deps(backend: str | None, ner: bool = True) -> dict[str, Any]:
             res["cuda"] = "installed" if ok else f"failed: {log}"
         else:
             res["cuda"] = "present"
+    if detector:
+        missing = [p for p in ("torch", "transformers") if not importlib.util.find_spec(p)]
+        if missing:
+            ok, log = _pip("torch>=2.3", "transformers>=4.48")
+            res["detector_deps"] = "installed" if ok else f"failed (eval falls back to the heuristic): {log}"
+        if importlib.util.find_spec("torch") and importlib.util.find_spec("transformers"):
+            from .detector import prefetch
+            res["detector_models"] = prefetch()
     if ner:
         if not importlib.util.find_spec("spacy"):
             ok, log = _pip("spacy>=3.7")

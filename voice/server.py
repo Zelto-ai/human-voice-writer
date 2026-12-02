@@ -69,10 +69,12 @@ def voice_eval(model: str | None = None, limit: int = 30, judge_answers: dict | 
 
 
 @mcp.tool()
-def voice_humanize(message: str, channel: str = "email", model: str | None = None, n: int = 1,
+def voice_humanize(message: str, channel: str = "message", model: str | None = None, n: int = 1,
                    context: list[str] | None = None) -> dict[str, Any]:
-    """Rewrite a draft in the user's voice. channel: email | linkedin | slack | whatsapp (whatsapp returns a
-    list of short messages). Names, numbers, links and the ask are locked; regenerates if a fact changes."""
+    """Rewrite a draft in the user's voice. channel: any channel the model learned (voice_status lists them, e.g.
+    whatsapp, linkedin, imessage) or the generic message / post / email. Message channels (DMs, chats) can come
+    back as a list of short messages; posts and email are one block. Names, numbers, links and the ask are
+    locked; regenerates if a fact changes."""
     return tools.voice_humanize(message, channel, model, n, context)
 
 

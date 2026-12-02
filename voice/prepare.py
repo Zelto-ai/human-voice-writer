@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from . import config
+from .channels import kind as channel_kind
+from .channels import profiles as channel_profiles
 from .deid import PLACEHOLDER, Deidentifier, leak_candidates, sensitive_category
 from .factlock import facts
 from .ingest import import_all
@@ -20,7 +22,6 @@ MIN_WORDS = 2
 MAX_CHARS = 3000
 BATCH = 40
 DEFAULT_TRAIN_PAIRS = 600
-CHAT_CHANNELS = {"whatsapp", "slack", "x_dm", "linkedin"}
 
 
 def _paths() -> dict[str, Path]:
@@ -210,7 +211,7 @@ def _rank(rows: list[dict]) -> list[dict]:
     """Most recent first; notes/posts (less outbound) take at most 1 in 4 slots until outbound runs out."""
     out, deferred, soft_n = [], [], 0
     for r in sorted(rows, key=lambda r: -(r.get("ts") or 0)):
-        soft = r["channel"] in ("notes", "linkedin_post", "x")
+        soft = channel_kind(r["channel"]) == "post"
         if soft and (soft_n + 1) * 4 > len(out) + 1:
             deferred.append(r)
             continue
@@ -241,6 +242,7 @@ def _stats(rows, pairs, counts, deid) -> dict:
         "test": sum(r["split"] == "test" for r in rows),
         "paired": sum(r["id"] in pairs for r in rows),
         "by_channel": dict(Counter(r["channel"] for r in rows)),
+        "channels": channel_profiles(rows),
         "by_source": dict(Counter(r["source"] for r in rows)),
         "bursts": sum(len(r["parts"]) > 1 for r in rows),
         "dropped": dict(counts),

@@ -20,14 +20,14 @@ Needs Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/). If `uv` is missin
 
 ```bash
 # Apple Silicon Mac
-uv tool install --python 3.12 "human-voice-writer[mlx,ner] @ git+https://github.com/Zelto-ai/human-voice-writer"
+uv tool install --python 3.12 "human-voice-writer[mlx,ner,detector] @ git+https://github.com/Zelto-ai/human-voice-writer"
 # PC with an NVIDIA GPU
-uv tool install --python 3.12 "human-voice-writer[cuda,ner] @ git+https://github.com/Zelto-ai/human-voice-writer"
+uv tool install --python 3.12 "human-voice-writer[cuda,ner,detector] @ git+https://github.com/Zelto-ai/human-voice-writer"
 
 voice setup
 ```
 
-`voice setup` is the diagnostic. It detects the hardware, lists every model that can train on it (`models`, recommended default first, with estimated training minutes), and scans the usual places for local sources (`local_sources`: exports in Downloads/Desktop/Documents, app databases like WhatsApp Desktop or iMessage, Obsidian vaults). The scan reports paths and sizes only and never reads contents. Setup also installs anything missing (including a local NER model), creates `~/.voice/`, and registers the `voice` MCP server with Claude Code, Codex and Cursor if they are installed.
+`voice setup` is the diagnostic. It detects the hardware, lists every model that can train on it (`models`, recommended default first, with estimated training minutes), and scans the usual places for local sources (`local_sources`: exports in Downloads/Desktop/Documents, app databases like WhatsApp Desktop or iMessage, Obsidian vaults). The scan reports paths and sizes only and never reads contents. Setup also installs anything missing (including a local NER model and the two small local AI-text detector models used by the eval), creates `~/.voice/`, and registers the `voice` MCP server with Claude Code, Codex and Cursor if they are installed.
 
 - If it returns `"ok": false` (no Apple Silicon and no NVIDIA GPU), **stop**. Tell the user in one message that v0 trains only on their own machine and needs an Apple Silicon Mac or an NVIDIA GPU. Do not offer cloud training.
 - Training times are estimates, not promises.
@@ -46,10 +46,10 @@ Here's what I found. My plan for your voice model:
 Model: Qwen3-4B (medium), the default for this Mac (64 GB), about 30 min to train.
   Also fits: tiny 0.5B (~4 min) · small 1.7B (~12 min) · large 8B (~1 h)
 
-Sources I'll use:
-  ✓ Gmail (connector): ~1,290 sent threads in the last year
-  ✓ LinkedIn: data export in Downloads, ~10k of your messages
-  ✓ iMessage: local database (needs Full Disk Access)
+Sources I'll use (→ channel):
+  ✓ Gmail (connector): ~1,290 sent threads in the last year → email
+  ✓ LinkedIn: data export in Downloads, ~10k DMs → linkedin, posts → linkedin_post
+  ✓ iMessage: local database (needs Full Disk Access) → imessage
 Found, but off by default:
   – Obsidian vaults (4): notes may include AI-written docs
 Not found: WhatsApp, Slack, X
@@ -62,6 +62,7 @@ I'll identify you as Agustin Suarez (a@zelto.ai) at Zelto.
 ```
 
 - **Defaults:** the recommended model; every source you can reach that holds messages the user wrote. Notes folders start off unless the user turns them on, because they often contain AI-drafted text.
+- **Channels:** one per source by default, named after it. The user can merge or rename them (e.g. put iMessage and WhatsApp together as `message`).
 - **If they customize:** apply the model with `voice setup --model <id>` (it refuses models that can't train on this machine and lists the ones that can). Turn sources on or off as they say.
 - **If they add a source:** a file or folder path, an export they'll download, or a connector to sign into. Probe it the same way and include it.
 - Restate the final plan in one line and start. **No more questions after this.**
@@ -74,7 +75,7 @@ Collect from the sources in the confirmed plan. **Write records:** One JSON obje
 
 ```json
 {"text": "the message exactly as sent", "is_me": true, "from": "Sender Name", "to": ["Recipient Name"],
- "thread": "conversation id", "channel": "email", "ts": "2026-03-01T10:00:00Z", "source": "gmail"}
+ "thread": "conversation id", "channel": "whatsapp", "ts": "2026-03-01T10:00:00Z", "source": "whatsapp-desktop"}
 ```
 
 | Field | |
@@ -83,7 +84,7 @@ Collect from the sources in the confirmed plan. **Write records:** One JSON obje
 | `is_me` | `true` if the user wrote it. **Get this right; it decides what the model learns.** If missing, the tool falls back to a name match, then the most frequent sender. |
 | `from`, `to` | Display names. Third-party names here are redacted everywhere in the dataset, so include them. |
 | `thread` | A stable conversation id. Context and bursts are grouped per thread. |
-| `channel` | `email`, `linkedin`, `linkedin_post`, `whatsapp`, `slack`, `x`, `x_dm`, `sms`, `notes`, or anything else. Chat channels get burst grouping; `email` gets quoted replies and signatures stripped. |
+| `channel` | **You create the channels, from the user's data.** Name each one after where the messages were sent (`whatsapp`, `linkedin`, `imessage`, `slack`, `telegram`…), or use the generic defaults `message` (DMs and chats), `post` (public posts) and `email`. The model learns each channel, and humanize takes the same names. Behavior comes from the channel's kind: **message** channels (the default for any name you invent) get burst grouping and can be humanized into several short messages; **post** channels (`post`, `linkedin_post`, `x`, `notes`, `*_post`) are one block; **email** channels (`email`, `*_email`) get quoted replies and signatures stripped. |
 | `ts` | ISO 8601 or unix seconds/ms, as precise as you can. Bursts (messages within ~2 min) need it. |
 | `source` | Optional label for stats (`gmail`, `whatsapp-desktop`, …). |
 
@@ -190,13 +191,13 @@ Done. Your humanizer is trained on <N> of your messages (<sources>) and runs loc
 Score: judge accuracy <X>% (≤60% = indistinguishable), voice score <Y> vs <Z> for a style-prompt baseline, AI-detector <A> → <B>.
 <one line: passed / what still falls short>
 <only if any: sources from the plan that failed, and why>
-Use it: ask me to "humanize this before sending", or run  voice humanize "your draft"  (add -c whatsapp|linkedin|slack).
+Use it: ask me to "humanize this before sending", or run  voice humanize -c <channel> "your draft"  (your channels: <list>).
 ```
 
 ## Daily use
 
 - **Agent:** before sending outreach, call `voice_humanize(message, channel)`. If `ok` is false, the fact lock refused every variant: send the original draft or fix the closest variant by hand. Never send a variant whose `fact_lock.ok` is false.
-- **CLI:** `voice humanize "draft"` or `cat draft.txt | voice humanize -c email`. `-n 3` gives three variants. With `-c whatsapp` you get several short messages, one per line.
+- **CLI:** `voice humanize -c <channel> "draft"` or `cat draft.txt | voice humanize -c email`. `voice status` lists the channels the model learned; the generic `message`, `post` and `email` always work, and a channel it never saw falls back to the closest learned one of the same kind. `-n 3` gives three variants. Message channels (DMs, chats) can come back as several short messages, one per line.
 
 ## Troubleshooting
 

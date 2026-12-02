@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any
 
 from . import config, hardware
-from .detector import detector_name, score as ai_score
+from .detector import detector_name, scores as ai_scores
 from .factlock import check
 from .humanize import backend_for, resolve_model, rewrite
 from .prepare import test_items, train_texts
@@ -71,12 +71,12 @@ def user_vocab(texts: list[str], top: int = 400) -> set[str]:
 
 
 def system_scores(outputs: dict[str, str], items: dict[str, dict], vocab: set[str]) -> dict[str, Any]:
-    sims, ais, facts_ok = [], [], []
+    sims, facts_ok = [], []
     for mid, out in outputs.items():
         it = items[mid]
         sims.append(similarity(out, it["real"], vocab))
-        ais.append(ai_score(out.replace(SPLIT, "\n")))
         facts_ok.append(check(it["ai"], out.replace(SPLIT, "\n")).ok)
+    ais = ai_scores([o.replace(SPLIT, "\n") for o in outputs.values()])
     if not sims:
         return {}
     style = statistics.mean(sims)
