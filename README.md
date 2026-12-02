@@ -24,7 +24,7 @@ Then:
 ```bash
 voice humanize "Hi Priya, I hope this finds you well. Could we move the demo to 4pm Thursday?"
 cat draft.txt | voice humanize -c linkedin
-voice humanize -c whatsapp "..."      # prints several short messages, the way you text
+voice humanize -c whatsapp "..."      # message channels can print several short messages, the way you text
 ```
 
 Or ask your agent: *"humanize this before sending"*. It calls the `voice_humanize` MCP tool.
@@ -57,7 +57,7 @@ The tool doesn't ship a parser for any app. Connectors, exports and local databa
 
 ```json
 {"text": "the message exactly as sent", "is_me": true, "from": "Sender Name", "to": ["Recipient"],
- "thread": "conversation id", "channel": "email|linkedin|whatsapp|slack|x|notes|…", "ts": "2026-03-01T10:00:00Z"}
+ "thread": "conversation id", "channel": "whatsapp", "ts": "2026-03-01T10:00:00Z"}
 ```
 
 Everything after that is the tool's process: email cleanup (quoted replies, signatures), chat bursts, context from the other side, a fallback when `is_me` is missing, de-identification, dedupe and the held-out split. The playbook tells the agent where each source usually lives and the rules for converting it (one record per message, include the other side, drop system and AI-written text, never pre-redact).
@@ -80,33 +80,63 @@ Picked from the hardware by default; see [`models.yaml`](models.yaml) for the fu
 
 `voice train` refuses models marked ❌ for the machine. On a failed eval, the suggested fix walks up the catalog to the next model that fits.
 
-## Status of v0
+`voice bench` measures real training times on your Mac and `voice setup` shows them. Measured on an M5 Pro (64 GB), for 1,000 messages × 3 epochs (~300 tokens each):
 
-**Verified end to end on a real user's data (Apple M5 Pro, 64 GB, macOS, Dec 2026):**
+| Model | Size | Minutes |
+|---|---|---|
+| `tiny` Qwen2.5-0.5B-Instruct | 0.5B | 2.9 |
+| `tiny-q3` Qwen3-0.6B | 0.6B | 3.0 |
+| `small` Qwen3-1.7B | 1.7B | 6.1 |
+| `small-alt` SmolLM2-1.7B-Instruct | 1.7B | 6.7 |
+| `medium` Qwen3-4B | 4B | 14.1 |
+| `large` Qwen3-8B | 8B | 23.1 |
 
-- Source: a LinkedIn data export, converted by the agent (16.5k messages, ~10.5k by the user, English + Spanish). `voice prepare` ran in ~3 s: 1,200 messages kept, 4,150 template duplicates and 145 sensitive messages dropped. The agent's de-identification check took 4 `--extra-redact` rounds (prospect companies, nicknames, a job title + employer).
-- 741 AI-style pairs written by the agent (5 parallel subagents, ~2 min).
-- `medium` (Qwen3-4B) LoRA: 5–8 min per training run. The auto-fix loop took 3 epochs → 5 epochs.
-- Final eval on 40 held-out messages: a fresh blind "is it me?" judge was right **50%** of the time (chance). The model beat an uncontaminated big-model + style-prompt baseline, voice score 0.877 vs 0.869 (narrow). AI-detector score fell from 0.18 (AI drafts) to 0.10 (real messages: 0.08). Fact lock: 92.5% of drafts passed on the first try, and every name, number and link was kept.
-- Humanize works from the CLI and from Claude Code over MCP, offline after setup (base weights load from the local cache).
-- Weak spot: Spanish output is in the user's voice but sometimes ungrammatical (Spanish was ~16% of the data). More Spanish data or a bigger model should help.
+Times for other machines in `models.yaml` are estimates until someone runs `voice bench` there.
 
-Unit tests with synthetic fixtures cover ingestion, de-identification, fact lock and model selection (`.venv/bin/python -m pytest`).
+### Channels
 
-**Not verified / stubbed:**
+Channels come from your data: the agent names one per source (`whatsapp`, `linkedin`, `imessage`, `slack`…), the model learns each, and `voice humanize -c <channel>` takes the same names (`voice status` lists them). The generic `message`, `post` and `email` always work. Each channel has a kind:
 
-- **NVIDIA training and inference** (`voice/train_cuda.py`, `CudaBackend`) are written against the documented Unsloth/TRL/PEFT APIs but have not run on an NVIDIA GPU yet.
-- **Quality** has been measured on one user's real data only (above).
-- **`medium-alt` (Inkling-2-Mini)** is in the catalog without a Hugging Face repo id, so it is skipped until someone fills it in.
-- **AI detector:** the default is a transparent local heuristic (AI-tell phrases, em dashes, sentence uniformity). Set `detector.hf` in `models.yaml` to plug in a local classifier (needs `transformers`).
-- **Serving:** humanize runs the LoRA adapter directly with MLX or PEFT. Merging and exporting to GGUF for Ollama/llama.cpp is not in v0.
-- **Training times** in `models.yaml` are the spec's estimates, not measurements.
-- MCP registration (`voice setup`) runs `claude mcp add` / `codex mcp add` and edits `~/.cursor/mcp.json`. Only the Claude Code path was exercised.
+| Kind | Channels | Behavior |
+|---|---|---|
+| message | `message` and any name you invent (`whatsapp`, `linkedin`, `imessage`, `slack`, `sms`…) | Messages within ~2 min merge into one turn; humanize can return several short messages, the way you text |
+| post | `post`, `linkedin_post`, `x`, `notes`, `*_post` | One block |
+| email | `email`, `*_email` | Quoted replies and signatures stripped; one block |
+
+A channel the model never saw falls back to the closest learned channel of the same kind.
+
+### AI detector
+
+`voice eval` scores outputs with a local AI-text detector: the mean of two small open classifiers that run on your machine, [fakespot-ai/roberta-base-ai-text-detection-v1](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1) and [rasbt/ai-text-detector-modernbert](https://huggingface.co/rasbt/ai-text-detector-modernbert) (both Apache-2.0, ~275M parameters together, ~5 ms per message). `voice setup` installs them (`[detector]` extra) and caches the weights, so eval works offline.
+
+We picked them by AUROC on 1,482 real de-identified messages vs AI-style rewrites of the same messages (English + Spanish, mostly short DMs):
+
+| Detector | All | Spanish | Short (<12 words) | Long |
+|---|---|---|---|---|
+| **fakespot + rasbt (default)** | **0.76** | **0.82** | **0.81** | **0.73** |
+| fakespot-ai/roberta-base-ai-text-detection-v1 | 0.73 | 0.70 | 0.73 | 0.71 |
+| ShantanuT01/vanguard-ai-text-detector | 0.69 | 0.78 | 0.80 | 0.58 |
+| rasbt/ai-text-detector-modernbert | 0.64 | 0.80 | 0.74 | 0.64 |
+| desklib/ai-text-detector-v1.01 | 0.60 | 0.53 | 0.61 | 0.61 |
+| previous heuristic (AI-tell phrases) | 0.59 | 0.54 | 0.57 | 0.59 |
+| openai-community/roberta-base-openai-detector | 0.42 | 0.35 | 0.41 | 0.45 |
+
+Without torch the eval falls back to the heuristic and says so. Change the models in `models.yaml` → `detector`.
+
+### Export to llama.cpp, Ollama, LM Studio
+
+```bash
+voice export                         # merge adapter → GGUF (Q4_K_M) + Ollama Modelfile, in ~/.voice/models/<id>/export/
+voice export --ollama-name my-voice  # also runs `ollama create my-voice` if Ollama is installed
+voice export --format hf             # merged Hugging Face safetensors instead
+```
+
+GGUF export needs llama.cpp (`brew install llama.cpp`); the converter is fetched from the same llama.cpp commit as your binaries. Exported models take prompts in the training format (`Channel: <channel>\nDraft:\n<draft>`, system prompt from `voice export --print-system`). The fact lock lives in `voice humanize`, so use that when names, numbers and links must not change.
 
 ## Development
 
 ```bash
-uv venv && uv pip install -e ".[mlx,ner,dev]"
+uv venv && uv pip install -e ".[mlx,ner,detector,dev]"
 .venv/bin/python -m pytest         # synthetic fixtures only, no model downloads
 VOICE_BACKEND=fake voice ...       # run any command without a GPU (deterministic fake model)
 VOICE_HARDWARE=mac8 voice setup    # pretend to be another machine tier
@@ -117,12 +147,15 @@ models.yaml                     base model catalog + hardware fit matrix
 set-up-human-voice-writer.md    the agent playbook (the product)
 voice/
   ingest.py                     canonical records → messages → turns (source-agnostic)
+  channels.py                   channel names and kinds (message / post / email), learned from the data
   deid.py                       de-identification
   prepare.py                    voice_prepare + voice_add_pairs (dataset builder)
   train.py, train_cuda.py       voice_train (MLX / Unsloth)
   eval.py, detector.py          voice_eval
   humanize.py, factlock.py      voice_humanize + fact lock
   hardware.py, setup_tool.py    hardware detection, model selection, voice_setup
+  diagnose.py                   local source scan for the setup diagnostic (paths only)
+  export.py, bench.py           voice export (GGUF / Ollama), voice bench (measured training times)
   server.py                     MCP stdio server (7 tools)
   cli.py                        CLI mirror
 examples/                       synthetic sample dataset
@@ -130,10 +163,6 @@ tests/                          tests + synthetic fixtures
 ```
 
 The MCP server lives at `voice/server.py` rather than the spec's `mcp/server.py`, because a top-level `mcp/` package would shadow the MCP SDK it imports.
-
----
-
-Built by [Zelto](https://zelto.ai). Zelto evaluates and monitors AI outputs, including your voice model's.
 
 ## License
 
