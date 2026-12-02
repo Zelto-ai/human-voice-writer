@@ -117,3 +117,10 @@ def test_rerun_eval_keeps_the_judge_verdict(voice_home):
     assert judged is not None
     tools.voice_eval()  # automatic-only re-run
     assert tools.voice_status()["last_eval"]["judge_accuracy"] == judged
+
+
+def test_eval_sample_covers_every_channel():
+    from voice.eval import _sample_across_channels
+    items = [{"id": str(i), "channel": "linkedin"} for i in range(100)] + [{"id": f"w{i}", "channel": "whatsapp"} for i in range(5)]
+    got = _sample_across_channels(items, 20)
+    assert len(got) == 20 and sum(it["channel"] == "whatsapp" for it in got) == 5

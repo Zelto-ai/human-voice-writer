@@ -86,6 +86,24 @@ def system_scores(outputs: dict[str, str], items: dict[str, dict], vocab: set[st
             "voice_score": round(0.7 * style + 0.3 * (1 - ai), 3)}
 
 
+def _sample_across_channels(items: list[dict], limit: int) -> list[dict]:
+    """Evaluate every channel, not just the first one in the file: round-robin over channels, fixed seed."""
+    if len(items) <= limit:
+        return items
+    by: dict[str, list[dict]] = {}
+    for it in items:
+        by.setdefault(it["channel"], []).append(it)
+    rng = random.Random(7)
+    for group in by.values():
+        rng.shuffle(group)
+    out: list[dict] = []
+    while len(out) < limit:
+        for group in by.values():
+            if group and len(out) < limit:
+                out.append(group.pop())
+    return out
+
+
 # ---- run -----------------------------------------------------------------------------------
 def _run_path(model_id: str):
     return config.models_dir() / model_id / "eval.json"
@@ -104,7 +122,7 @@ def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | No
     if judge_answers or baseline_outputs:
         return _finalize(rec, judge_answers or {}, baseline_outputs or {})
 
-    items = test_items()[:limit]
+    items = _sample_across_channels(test_items(), limit)
     if not items:
         return {"ok": False, "error": "No held-out pairs. Add AI-style versions for test items with voice_add_pairs."}
     by_id = {it["id"]: it for it in items}
