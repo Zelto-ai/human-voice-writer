@@ -10,7 +10,8 @@ CHANNEL_ALIASES = {"gmail": "email", "outlook": "email", "mail": "email", "li": 
 SYSTEM = (
     "You rewrite drafts so they read exactly like the user wrote them: their length, tone, punctuation, "
     "greetings and sign-offs. Keep every fact, name, number, link and the ask. Never add new facts. "
-    "Keep placeholders like <PERSON_1> unchanged. Output only the rewritten message."
+    "Keep placeholders like <PERSON_1> unchanged. In chats, put <split> between separate messages. "
+    "Output only the rewritten message."
 )
 
 
@@ -25,8 +26,6 @@ def user_prompt(draft: str, channel: str, context: list[str] | None = None) -> s
     if context:
         lines.append("Conversation so far (them):")
         lines += [f"- {c[:400]}" for c in context[-3:]]
-    if channel in ("whatsapp", "slack"):
-        lines.append(f"Split into separate messages with a line containing only {SPLIT} if you would.")
     lines.append("Draft:")
     lines.append(draft)
     return "\n".join(lines)

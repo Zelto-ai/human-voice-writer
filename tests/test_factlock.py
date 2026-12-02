@@ -51,3 +51,20 @@ def test_mask_round_trip():
     assert "sam@x.example" not in masked and "https://x.example/a" not in masked
     assert masked.endswith(".")  # trailing punctuation stays outside the placeholder
     assert unmask(masked, mapping) == "email me at sam@x.example or see https://x.example/a."
+
+
+def test_boilerplate_is_not_an_ask():
+    d = "Hello! I hope this finds you well. I'm on it. Please let me know if you have any questions. Best regards."
+    assert check(d, "on it").ok
+
+
+def test_mlx_loss_parsing_old_and_new_formats():
+    from voice.train import parse_loss_line
+    losses, recent = {}, []
+    parse_loss_line("Iter 10: Train loss 2.500, Learning Rate 1e-4", losses, recent)
+    parse_loss_line("Iter 10: Val loss 2.100, Val took 1s", losses, recent)
+    assert losses == {"train": 2.5, "val": 2.1}
+    losses, recent = {}, []
+    parse_loss_line("  \x1b[38;5;244m  10\x1b[0m    \x1b[1;35mval\x1b[0m \x1b[1m0.318\x1b[0m    0.15s", losses, recent)
+    parse_loss_line("     12    0.066 ▁     377    0.6k", losses, recent)
+    assert losses == {"val": 0.318, "train": 0.066}

@@ -18,7 +18,29 @@ from . import config, hardware
 from .backends import backend_name
 from .prepare import build_training_files
 
-LOSS = re.compile(r"Iter (\d+): (Train|Val) loss ([\d.]+)")
+LOSS = re.compile(r"Iter (\d+): (Train|Val) loss ([\d.]+)")  # mlx_lm < 0.30
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+VAL_ROW = re.compile(r"^\s*(\d+)\s+val\s+([\d.]+)")  # mlx_lm >= 0.30 table
+TRAIN_ROW = re.compile(r"^\s*(\d+)\s+([\d.]+)\s+\S+\s+\d+")
+
+
+def parse_loss_line(line: str, losses: dict, recent: list) -> None:
+    line = ANSI.sub("", line)
+    m = LOSS.search(line)
+    if m:
+        kind, v = m.group(2).lower(), float(m.group(3))
+    elif (m := VAL_ROW.match(line)):
+        kind, v = "val", float(m.group(2))
+    elif (m := TRAIN_ROW.match(line)):
+        kind, v = "train", float(m.group(2))
+    else:
+        return
+    if kind == "train":
+        recent.append(v)
+        del recent[:-5]
+        losses["train"] = round(sum(recent) / len(recent), 4)  # mean of the last 5 reports
+    else:
+        losses["val"] = v
 
 
 def _counts() -> dict[str, int]:
@@ -103,15 +125,15 @@ def _train_mlx(repo, out: Path, batch, iters, lr, rank, max_seq, mid, log: Path)
     cfg_path = out / "lora.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg))
     losses: dict[str, float] = {}
+    recent: list[float] = []
+    env = {**os.environ, "NO_COLOR": "1", "TERM": "dumb"}
     with log.open("w") as lf:
         proc = subprocess.Popen([sys.executable, "-m", "mlx_lm", "lora", "-c", str(cfg_path)],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         for line in proc.stdout:
             lf.write(line)
             lf.flush()
-            m = LOSS.search(line)
-            if m:
-                losses[m.group(2).lower()] = float(m.group(3))
+            parse_loss_line(line, losses, recent)
         proc.wait()
     if proc.returncode != 0:
         tail = log.read_text()[-1500:]

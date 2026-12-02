@@ -35,9 +35,11 @@ class MLXBackend:
 
     def generate(self, messages: list[dict], temperature: float = 0.7, max_tokens: int = 512) -> str:
         from mlx_lm import generate
-        from mlx_lm.sample_utils import make_sampler
+        from mlx_lm.sample_utils import make_logits_processors, make_sampler
         out = generate(self.model, self.tok, prompt=self._prompt(messages), max_tokens=max_tokens,
-                       sampler=make_sampler(temp=temperature, top_p=0.95), verbose=False)
+                       sampler=make_sampler(temp=temperature, top_p=0.95),
+                       logits_processors=make_logits_processors(repetition_penalty=1.15, repetition_context_size=64),
+                       verbose=False)
         return _clean(out)
 
 
@@ -68,7 +70,7 @@ class CudaBackend:
         ids = self.tok(prompt, return_tensors="pt").to("cuda")
         with torch.no_grad():
             out = self.model.generate(**ids, max_new_tokens=max_tokens, do_sample=temperature > 0,
-                                      temperature=max(temperature, 1e-3), top_p=0.95)
+                                      temperature=max(temperature, 1e-3), top_p=0.95, repetition_penalty=1.15)
         return _clean(self.tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True))
 
 

@@ -29,6 +29,8 @@ def rewrite(backend: Backend, build: Callable[[str], list[dict]], draft: str, n:
             max_tries: int = 4, max_tokens: int = 600) -> dict[str, Any]:
     """Generate until `n` variants pass the fact lock (or tries run out)."""
     masked, mapping = mask(draft)
+    # a rewrite is rarely much longer than the draft; capping stops runaway loops on small models
+    max_tokens = min(max_tokens, 60 + 2 * len(draft.split()) * 2)
     good, bad = [], []
     tries = 0
     for i in range(max(max_tries, n)):

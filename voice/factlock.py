@@ -92,8 +92,17 @@ def has_ask(text: str) -> bool:
     return "?" in text or bool(CTA.search(text))
 
 
+BOILERPLATE = re.compile(
+    r"(please )?(let me know|feel free to reach out|don'?t hesitate to (reach out|contact me))( if you have any questions| if you need anything( else)?)?[.!]?"
+    r"|(i )?look(ing)? forward to hearing from you[.!]?|no dudes en (escribirme|contactarme)[.!]?|quedo atent[oa][^.]*[.!]?",
+    re.I,
+)
+
+
 def ask_kept(draft: str, output: str) -> bool:
-    """The ask survives: a question stays a question, and a CTA keeps one of its CTA words."""
+    """The ask survives: a question stays a question, and a CTA keeps one of its CTA words.
+    Generic AI boilerplate ("let me know if you have any questions") is not an ask."""
+    draft = BOILERPLATE.sub("", draft)
     if "?" in draft:
         return "?" in output
     asks = {m.group(0).lower() for m in CTA.finditer(draft)}
