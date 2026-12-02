@@ -1,0 +1,4 @@
+CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT,FOLDER
+conv-1,,Sam Rivera,https://www.linkedin.com/in/sam-example,Priya Shah,https://www.linkedin.com/in/priya-example,2024-02-01 10:00:00 UTC,,"Hey Priya, saw your post on onboarding. We cut ramp time 40% at Northwind Labs, worth a 15 min chat?",INBOX
+conv-1,,Priya Shah,https://www.linkedin.com/in/priya-example,Sam Rivera,https://www.linkedin.com/in/sam-example,2024-02-01 12:00:00 UTC,,"Sure Sam, how about Tuesday?",INBOX
+conv-1,,Sam Rivera,https://www.linkedin.com/in/sam-example,Priya Shah,https://www.linkedin.com/in/priya-example,2024-02-01 12:30:00 UTC,,"Tuesday works. Sending an invite now",INBOX
