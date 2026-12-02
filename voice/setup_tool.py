@@ -1,0 +1,118 @@
+"""voice_setup: detect hardware, pick a model, install local deps, register the MCP server."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import config, hardware
+
+
+def _pip(*pkgs: str) -> tuple[bool, str]:
+    if shutil.which("uv"):
+        cmd = ["uv", "pip", "install", "--python", sys.executable, *pkgs]
+    else:
+        cmd = [sys.executable, "-m", "pip", "install", *pkgs]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode == 0, (r.stderr or r.stdout)[-600:]
+
+
+def install_deps(backend: str | None, ner: bool = True) -> dict[str, Any]:
+    res: dict[str, Any] = {}
+    if backend == "mlx":
+        if importlib.util.find_spec("mlx_lm"):
+            res["mlx-lm"] = "present"
+        else:
+            ok, log = _pip("mlx-lm>=0.20")
+            res["mlx-lm"] = "installed" if ok else f"failed: {log}"
+    elif backend == "cuda":
+        missing = [p for p in ("unsloth", "trl", "peft", "transformers", "datasets") if not importlib.util.find_spec(p)]
+        if missing:
+            ok, log = _pip(*missing)
+            res["cuda"] = "installed" if ok else f"failed: {log}"
+        else:
+            res["cuda"] = "present"
+    if ner:
+        if not importlib.util.find_spec("spacy"):
+            ok, log = _pip("spacy>=3.7")
+            res["spacy"] = "installed" if ok else f"failed (de-id falls back to regex + names): {log}"
+        if importlib.util.find_spec("spacy"):
+            try:
+                import spacy
+                spacy.load("xx_ent_wiki_sm")
+                res["ner_model"] = "present"
+            except Exception:
+                r = subprocess.run([sys.executable, "-m", "spacy", "download", "xx_ent_wiki_sm"], capture_output=True, text=True)
+                if r.returncode != 0:  # uv envs have no pip; install the wheel directly
+                    import spacy
+                    major_minor = ".".join(spacy.__version__.split(".")[:2])
+                    url = (f"https://github.com/explosion/spacy-models/releases/download/"
+                           f"xx_ent_wiki_sm-{major_minor}.0/xx_ent_wiki_sm-{major_minor}.0-py3-none-any.whl")
+                    ok, _ = _pip(url)
+                    res["ner_model"] = "installed" if ok else "unavailable (regex + names only)"
+                else:
+                    res["ner_model"] = "installed"
+    return res
+
+
+def _server_cmd() -> list[str]:
+    exe = shutil.which("voice")
+    return [exe, "mcp"] if exe else [sys.executable, "-m", "voice.cli", "mcp"]
+
+
+def register(clients: list[str] | None = None) -> dict[str, str]:
+    """Register the stdio server with the agents found on this machine."""
+    cmd = _server_cmd()
+    out: dict[str, str] = {}
+    want = clients or [c for c in ("claude", "codex", "cursor") if shutil.which(c) or (c == "cursor" and (Path.home() / ".cursor").exists())]
+    for c in want:
+        try:
+            if c == "claude":
+                if subprocess.run(["claude", "mcp", "get", "voice"], capture_output=True).returncode == 0:
+                    out[c] = "already registered"
+                    continue
+                r = subprocess.run(["claude", "mcp", "add", "--scope", "user", "voice", "--", *cmd], capture_output=True, text=True)
+                out[c] = "registered" if r.returncode == 0 else f"failed: {r.stderr.strip()[:200]}"
+            elif c == "codex":
+                r = subprocess.run(["codex", "mcp", "add", "voice", "--", *cmd], capture_output=True, text=True)
+                out[c] = "registered" if r.returncode == 0 else f"failed: {r.stderr.strip()[:200]}"
+            elif c == "cursor":
+                p = Path.home() / ".cursor" / "mcp.json"
+                data = json.loads(p.read_text()) if p.exists() else {}
+                data.setdefault("mcpServers", {})["voice"] = {"command": cmd[0], "args": cmd[1:]}
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps(data, indent=2))
+                out[c] = "registered"
+        except Exception as e:
+            out[c] = f"failed: {e}"
+    return out
+
+
+def setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None) -> dict[str, Any]:
+    config.ensure_dirs()
+    m = hardware.detect()
+    profile = m.to_dict()
+    if m.tier is None:
+        config.update_state(machine=profile, setup={"supported": False, "reason": m.reason})
+        return {"ok": False, "machine": profile, "error": m.reason,
+                "next": "Stop and tell the user: local training needs an Apple Silicon Mac or an NVIDIA GPU (v0)."}
+    cat = hardware.load_catalog()
+    model = hardware.default_model(m.tier)
+    fit = hardware.model_fit(model, m.tier)
+    deps = install_deps(m.backend) if install else {"skipped": True}
+    reg = register(clients) if register_mcp else {"skipped": True}
+    config.update_state(machine=profile, setup={"supported": True, "model": model, "tier": m.tier})
+    fits = {mid: {"status": spec["fits"].get(m.tier, {}).get("status", "no"),
+                  "minutes": spec["fits"].get(m.tier, {}).get("minutes")}
+            for mid, spec in cat["models"].items()}
+    return {
+        "ok": True, "machine": profile, "tier_label": cat["tiers"][m.tier]["label"],
+        "model": {"id": model, "name": cat["models"][model]["name"], "est_train_minutes": fit.get("minutes")},
+        "catalog_on_this_machine": fits, "deps": deps, "mcp": reg,
+        "raw_dir": str(config.raw_dir()),
+        "next": "Collect the user's writing into raw_dir/<gmail|linkedin|whatsapp|slack|x|notes>/, then call voice_prepare.",
+    }

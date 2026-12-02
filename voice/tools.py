@@ -1,0 +1,61 @@
+"""The 7 tools (SPEC §5). The MCP server and the CLI both call these."""
+from __future__ import annotations
+
+from typing import Any
+
+from . import config
+
+
+def voice_setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None) -> dict[str, Any]:
+    from .setup_tool import setup
+    return setup(install=install, register_mcp=register_mcp, clients=clients)
+
+
+def voice_prepare(user_name: str | None = None, user_emails: list[str] | None = None, company: str | None = None,
+                  keep: list[str] | None = None, extra_redact: list[str] | None = None, keep_raw: bool = False,
+                  max_messages: int = 2000) -> dict[str, Any]:
+    from .prepare import prepare
+    return prepare(user_name=user_name, user_emails=user_emails, company=company, keep=keep,
+                   extra_redact=extra_redact, keep_raw=keep_raw, max_messages=max_messages)
+
+
+def voice_add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None) -> dict[str, Any]:
+    from .prepare import add_pairs
+    return add_pairs(pairs=pairs, path=path)
+
+
+def voice_train(base_model: str | None = None, epochs: int = 3, learning_rate: float = 1e-4, rank: int = 16,
+                wait: bool = True) -> dict[str, Any]:
+    from .train import train
+    return train(base_model=base_model, epochs=epochs, learning_rate=learning_rate, rank=rank, wait=wait)
+
+
+def voice_eval(model: str | None = None, limit: int = 30, judge_answers: dict | None = None,
+               baseline_outputs: dict | None = None) -> dict[str, Any]:
+    from .eval import evaluate
+    return evaluate(model=model, limit=limit, judge_answers=judge_answers, baseline_outputs=baseline_outputs)
+
+
+def voice_humanize(message: str, channel: str = "email", model: str | None = None, n: int = 1,
+                   context: list[str] | None = None) -> dict[str, Any]:
+    from .humanize import humanize
+    return humanize(message, channel=channel, model=model, n=n, context=context)
+
+
+def voice_status() -> dict[str, Any]:
+    from .train import job_status
+    st = config.load_state()
+    jobs = {k: {**v, "status": job_status(v)} for k, v in st.get("jobs", {}).items()}
+    stats_path = config.dataset_dir() / "stats.json"
+    import json
+    return {
+        "home": str(config.home()),
+        "machine": st.get("machine"),
+        "setup": st.get("setup"),
+        "user": {k: v for k, v in st.get("user", {}).items() if k in ("name", "company")},
+        "dataset": json.loads(stats_path.read_text()) if stats_path.exists() else None,
+        "models": [{k: m.get(k) for k in ("id", "catalog_id", "minutes", "loss", "epochs", "eval")} for m in st.get("models", [])],
+        "default_model": st.get("default_model"),
+        "last_eval": st.get("last_eval"),
+        "jobs": jobs,
+    }
