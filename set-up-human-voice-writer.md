@@ -85,7 +85,7 @@ The messages that need one are in `~/.voice/dataset/pairs_todo.jsonl` (`{"id", "
 
 - **Same content:** keep every fact, name, number, link and the same ask. Copy placeholders (`<PERSON_1>`, `<URL_2>`) exactly, the same number of times. Add no new facts or numbers.
 - **Generic AI voice:** polished grammar, full sentences, capitalized, "I hope this message finds you well", "I wanted to reach out", "Please let me know if you have any questions", "Best regards". No slang, no typos, no emoji, no lowercase-only.
-- **Same language** as the original. A WhatsApp burst becomes one tidy message.
+- **Same language** as the original. Never translate: a Spanish message gets a Spanish AI version. Translated pairs teach the model to switch language. A WhatsApp burst becomes one tidy message.
 - **Vary it.** Don't use the same opener every time, or the model learns your template instead of the user's voice.
 
 Example:
@@ -120,7 +120,7 @@ voice eval
 This humanizes every held-out AI-style draft with the fine-tune and with a local "base model + style prompt" baseline, then scores style similarity, a local AI-detector score and the fact lock. It returns:
 
 1. **`judge.pairs`.** Each pair holds one real message and one humanized message. Using `judge.real_examples` as reference, decide honestly which is real. Judge the writing, not leftover placeholder artifacts. Save `{"p1": "a", "p2": "b", …}`.
-2. **`baseline_tasks`.** You are the "big model + style prompt" baseline. Using only `baseline_tasks.examples`, rewrite each draft in the user's voice and save `{"<id>": "text", …}`.
+2. **`baseline_tasks`.** This is the "big model + style prompt" baseline. **Give it to a fresh subagent** that only sees `baseline_tasks` (examples + drafts). You have already seen real held-out messages (in the judge pairs), so if you write the baseline yourself it is contaminated and unfairly strong. Without subagents, write it before reading the judge pairs. Using only `baseline_tasks.examples`, rewrite each draft in the user's voice and save `{"<id>": "text", …}`.
 
 ```bash
 voice eval --judge-answers judge.json --baseline-outputs baseline.json

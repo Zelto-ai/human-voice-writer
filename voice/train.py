@@ -105,6 +105,7 @@ def train(base_model: str | None = None, epochs: int = 3, learning_rate: float =
     (out / "meta.json").write_text(json.dumps(rec, indent=2))
     st = config.load_state()
     st.setdefault("models", []).append(rec)
+    st["last_trained"] = name  # voice_eval with no model evaluates this one next
     if not st.get("default_model"):
         st["default_model"] = name
     config.save_state(st)

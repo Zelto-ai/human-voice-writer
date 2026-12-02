@@ -68,3 +68,22 @@ def test_mlx_loss_parsing_old_and_new_formats():
     parse_loss_line("  \x1b[38;5;244m  10\x1b[0m    \x1b[1;35mval\x1b[0m \x1b[1m0.318\x1b[0m    0.15s", losses, recent)
     parse_loss_line("     12    0.066 ▁     377    0.6k", losses, recent)
     assert losses == {"val": 0.318, "train": 0.066}
+
+
+def test_accents_aliases_and_real_asks():
+    assert check("¿Siguen en San Francisco?", "seguis en sf?").ok
+    assert check("Dentro de AVÍO, ¿hay trazabilidad?", "dentro de avio hay trazabilidad?").ok
+    assert check("I am currently on the call.", "estoy en la llamada").ok  # a statement, not an ask
+    assert not check("Can we book a call Tuesday?", "tuesday works").ok  # question dropped
+    assert check("It's <COMPANY_8> Bank's team", "it’s <COMPANY_8> Bank’s team").ok  # curly quotes
+
+
+def test_single_pair_object(voice_home):
+    from voice import tools
+    tools.voice_prepare(user_name="Sam Rivera")
+    from voice.config import read_jsonl
+    row = read_jsonl(voice_home / "dataset" / "messages.jsonl")[0]
+    p = voice_home / "one.json"
+    import json
+    p.write_text(json.dumps({"id": row["id"], "ai": row["text"]}))
+    assert tools.voice_add_pairs(path=str(p))["accepted"] == 1

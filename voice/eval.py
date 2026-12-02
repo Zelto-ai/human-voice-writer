@@ -93,6 +93,11 @@ def _run_path(model_id: str):
 
 def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | None = None,
              baseline_outputs: dict | None = None, n_judge: int = 10, max_tries: int = 3) -> dict[str, Any]:
+    st = config.load_state()
+    if not model and st.get("last_trained"):
+        last = next((m for m in st.get("models", []) if m["id"] == st["last_trained"]), None)
+        if last and not last.get("eval"):
+            model = last["id"]  # evaluate the model that was just trained, not the old default
     rec = resolve_model(model)
     if not rec:
         return {"ok": False, "error": "No trained model. Run voice_train first."}
@@ -117,6 +122,7 @@ def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | No
     base_backend = backend_for(rec, adapter=False)
     ft_out, base_out = {}, {}
     first_try, regen_fail = 0, 0
+    failures: list[dict] = []
     for it in items:
         ch, ctx = it["channel"], it["context"]
         r = rewrite(ft_backend, lambda d: messages(d, ch, ctx), it["ai"], max_tries=max_tries)
@@ -126,6 +132,7 @@ def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | No
         else:
             regen_fail += 1
             ft_out[it["id"]] = it["ai"]  # fact lock fallback: the draft goes out unchanged
+            failures.append({"id": it["id"], "attempts": r["bad"]})
         b = rewrite(base_backend, lambda d: style_prompt(examples(ch), d, ch), it["ai"], max_tries=max_tries)
         base_out[it["id"]] = (b["good"] or b["bad"])[0]["text"]
 
@@ -150,7 +157,8 @@ def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | No
     run = {"model": rec["id"], "at": datetime.now().isoformat(timespec="seconds"), "n": n,
            "first_try_fact_lock": round(first_try / n, 3), "regen_fail_rate": round(regen_fail / n, 3),
            "scores": scores, "judge_key": key, "outputs": ft_out, "baseline_local": base_out,
-           "baseline_task_ids": [t["id"] for t in btasks], "detector": detector_name()}
+           "baseline_task_ids": [t["id"] for t in btasks], "detector": detector_name(),
+           "fact_lock_failures": failures}
     _run_path(rec["id"]).write_text(json.dumps(run, indent=2, ensure_ascii=False))
     verdict = _verdict(rec, run, judge_acc=None, agent_base=None)
     _save_eval(rec, run, verdict)

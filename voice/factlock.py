@@ -12,10 +12,12 @@ NUMBER = re.compile(
     r"(?<![\w<_])[$€£]?\d(?:[\d.,:/]*\d)?(?:%|[kKmMxX]\b|\s?(?:am|pm|a\.m\.|p\.m\.|hs|h)\b)?(?![\w>])", re.I
 )
 PROPER = re.compile(r"\b[A-ZÁÉÍÓÚÑ][\wáéíóúñü&'-]*(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñü&'-]*)*")
+# Request phrases (not topic words: "I'm on the call" is not an ask, "can we call" is).
 CTA = re.compile(
-    r"\b(call|chat|meet|meeting|demo|book|schedule|calendar|slot|time|available|free|interested|reply|"
-    r"let me know|thoughts|open to|worth|sign|send|share|intro|llamada|reuni[oó]n|charla|agendar|"
-    r"agenda|demo|disponible|te parece|avisame|avísame|interesa|coordinamos|hablamos)\b",
+    r"\b(let'?s|can we|could we|shall we|would you|could you|can you|are you (open|free|available|up)|"
+    r"open to|worth a|book|schedule|grab|send (me|over)|let me know|lmk|thoughts|interested in|"
+    r"agendemos|agendamos|agendar|te parece|podemos|podr[ií]amos|pod[eé]s|avis[aá]me|te interesa|"
+    r"coordinamos|hablamos|charlamos|me pas[aá]s|mand[aá]me)\b",
     re.I,
 )
 DATE_WORDS = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may
@@ -109,7 +111,24 @@ def ask_kept(draft: str, output: str) -> bool:
     return not asks or any(a in output.lower() for a in asks)
 
 
+import unicodedata
+
+# Shorthand people really use for names in drafts ("San Francisco" -> "sf").
+ALIASES = {"san francisco": ["sf"], "new york": ["ny", "nyc"], "los angeles": ["la"], "buenos aires": ["bsas", "bs as", "baires"],
+           "united states": ["us", "usa", "eeuu"], "mexico city": ["cdmx"], "ciudad de mexico": ["cdmx"],
+           "montevideo": ["mvd"], "sao paulo": ["sp"], "silicon valley": ["sv"]}
+
+
+def fold(s: str) -> str:
+    """Lowercase and strip accents: users often skip accents in chat ("AVÍO" -> "avio")."""
+    return "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
+
+
+QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "´": "'"})
+
+
 def check(draft: str, output: str) -> FactCheck:
+    draft, output = draft.translate(QUOTES), output.translate(QUOTES)
     f = facts(draft)
     out_l = output.lower()
     missing = []
@@ -119,8 +138,16 @@ def check(draft: str, output: str) -> FactCheck:
                 missing.append(v)
     out_nums = numbers(output)
     missing += sorted(n for n in f["numbers"] if n not in out_nums)
+    out_f, draft_f = fold(output), fold(draft)
+    satisfied: set[str] = set()
+    for long, shorts in ALIASES.items():
+        if long in draft_f and any(re.search(r"(?<!\w)" + re.escape(x) + r"(?!\w)", out_f) for x in shorts):
+            satisfied |= set(long.split())
     for name in sorted(f["names"]):
-        if not re.search(r"(?<!\w)" + re.escape(name.lower()) + r"(?!\w)", out_l):
+        n = fold(name)
+        if n in satisfied:
+            continue
+        if not re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", out_f):
             missing.append(name)
     added = sorted(n for n in out_nums if n not in f["numbers"])
     added += sorted(u.rstrip(".,;:!?)") for u in URL.findall(output) if u.rstrip(".,;:!?)").lower() not in draft.lower())

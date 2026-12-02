@@ -276,6 +276,8 @@ def add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None, t
         except json.JSONDecodeError:
             data = [json.loads(l) for l in text.splitlines() if l.strip()]
         pairs = data
+    if isinstance(pairs, dict) and "id" in pairs and ("ai" in pairs or "ai_version" in pairs):
+        pairs = [pairs]  # a single {"id", "ai"} object
     if isinstance(pairs, dict):
         incoming = [{"id": k, "ai": v} for k, v in pairs.items()]
     else:
