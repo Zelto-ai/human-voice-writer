@@ -1,0 +1,4 @@
+{"source": "linkedin", "channel": "linkedin", "thread": "conv-1", "from": "Sam Rivera", "to": ["Priya Shah"], "is_me": true, "ts": "2024-02-01 10:00:00", "text": "Hey Priya, saw your post on onboarding. We cut ramp time 40% at Northwind Labs, worth a 15 min chat?"}
+{"source": "linkedin", "channel": "linkedin", "thread": "conv-1", "from": "Priya Shah", "is_me": false, "ts": "2024-02-01 12:00:00", "text": "Sure Sam, how about Tuesday?"}
+{"source": "linkedin", "channel": "linkedin", "thread": "conv-1", "from": "Sam Rivera", "is_me": true, "ts": "2024-02-01 12:30:00", "text": "Tuesday works. Sending an invite now"}
+{"source": "linkedin", "channel": "linkedin_post", "is_me": true, "ts": "2024-03-01", "text": "Hot take: most cold emails fail because they read like a robot wrote them. Write like you talk."}

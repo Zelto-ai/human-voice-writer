@@ -1,7 +1,0 @@
-[
-  {"type": "message", "user": "U01SAM", "text": "morning all, shipping the new pricing page today", "ts": "1705312800.000100", "user_profile": {"real_name": "Sam Rivera"}},
-  {"type": "message", "user": "U01SAM", "text": "ping <@U02TOM> for copy review", "ts": "1705312850.000200", "user_profile": {"real_name": "Sam Rivera"}},
-  {"type": "message", "user": "U02TOM", "text": "on it", "ts": "1705313000.000300", "user_profile": {"real_name": "Tom Baker"}},
-  {"type": "message", "subtype": "channel_join", "user": "U03BOT", "text": "<@U03BOT> has joined the channel", "ts": "1705313100.000400"},
-  {"type": "message", "user": "U01SAM", "text": "thanks! link is <https://example.com/pricing|here>", "ts": "1705313500.000500", "user_profile": {"real_name": "Sam Rivera"}}
-]

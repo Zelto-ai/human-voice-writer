@@ -1,4 +1,0 @@
-{"messages": [
-  {"id": "m1", "threadId": "t1", "from": "Sam Rivera <sam@northwind.example>", "to": "Tom Baker <tom@globex.example>", "subject": "intro", "date": "2024-02-10T15:00:00Z", "body": "Tom - meet Priya, she runs onboarding at Acme. Think you two should talk. I'll let you take it from here!", "labelIds": ["SENT"]},
-  {"id": "m2", "threadId": "t2", "from": "Sam Rivera <sam@northwind.example>", "to": "Dana Lee <dana@initech.example>", "subject": "demo", "date": "2024-02-11T15:00:00Z", "body": "Hey Dana, can we push the demo to 4pm? Something came up. Call me at +1 415 555 0199 if easier.", "labelIds": ["SENT"]}
-]}

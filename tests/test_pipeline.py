@@ -1,7 +1,6 @@
 """End-to-end with the fake backend: prepare -> add_pairs -> train -> eval -> humanize."""
 import json
 
-from conftest import make_chatstorage
 from voice import tools
 from voice.config import read_jsonl
 
@@ -12,7 +11,6 @@ def ai_style(text: str) -> str:
 
 
 def test_full_pipeline(voice_home):
-    make_chatstorage(voice_home / "raw" / "whatsapp" / "ChatStorage.sqlite")
     res = tools.voice_prepare(user_name="Sam Rivera", user_emails=["sam@northwind.example"], company="Northwind Labs")
     st = res["stats"]
     assert st["messages"] >= 15
@@ -20,7 +18,10 @@ def test_full_pipeline(voice_home):
     assert st["bursts"] >= 2  # WhatsApp bursts merged
     assert st["test"] >= 1
     # raw files are deleted after processing
-    assert res["raw_deleted"] and not any(p.is_file() for p in (voice_home / "raw").rglob("*"))
+    assert res["raw_deleted"]
+    left = [p.name for p in (voice_home / "raw").rglob("*") if p.is_file()]
+    assert left == ["README.txt"]  # non-canonical files are reported as skipped, never deleted
+    assert res["files"]["README.txt"]["status"] == "skipped"
 
     rows = read_jsonl(voice_home / "dataset" / "messages.jsonl")
     blob = json.dumps(rows, ensure_ascii=False)
@@ -40,8 +41,8 @@ def test_full_pipeline(voice_home):
 
     todo = read_jsonl(voice_home / "dataset" / "pairs_todo.jsonl")
     assert len(todo) == st["messages"]
-    bad = {"id": todo[0]["id"], "ai": "Totally different text with 99 numbers"}
-    pairs = [{"id": t["id"], "ai": ai_style(t["text"])} for t in todo[1:]]
+    bad = {"id": todo[-1]["id"], "ai": "Totally different text with 99 numbers"}  # a train item; keep test items paired
+    pairs = [{"id": t["id"], "ai": ai_style(t["text"])} for t in todo[:-1]]
     out = tools.voice_add_pairs(pairs=[bad] + pairs)
     assert out["rejected"] and out["rejected"][0]["id"] == bad["id"]
     assert out["accepted"] == len(pairs)

@@ -40,8 +40,8 @@ Or ask your agent: *"humanize this before sending"*. It calls the `voice_humaniz
 | Step | Command (CLI / MCP) | What happens |
 |---|---|---|
 | Setup | `voice setup` / `voice_setup` | Detects hardware, picks a base model from [`models.yaml`](models.yaml), installs local deps, registers the MCP server |
-| Collect | the agent's own tools | Sent email, LinkedIn, WhatsApp, Slack, X, notes → `~/.voice/raw/<source>/` |
-| Prepare | `voice prepare` / `voice_prepare` | Parses every source, merges WhatsApp bursts (~2 min), strips quotes and signatures, de-identifies, drops sensitive messages, dedupes, holds out ~12%, deletes raw files |
+| Collect | the agent's own tools | The agent wires each source it can reach and writes canonical records to `~/.voice/raw/*.jsonl` |
+| Prepare | `voice prepare` / `voice_prepare` | Loads the records, merges chat bursts (~2 min), strips email quotes and signatures, de-identifies, drops sensitive messages, dedupes, holds out ~12%, deletes raw files |
 | Pairs | `voice add-pairs` / `voice_add_pairs` | The agent writes an "AI-style" version of each message; pairs whose facts don't match are rejected |
 | Train | `voice train` / `voice_train` | LoRA fine-tune on this machine (MLX or Unsloth/TRL) |
 | Eval | `voice eval` / `voice_eval` | Style similarity, local AI-detector, fact lock, local baseline, "is it me?" judge pairs + agent baseline → pass/fail + suggested fix |
@@ -50,16 +50,16 @@ Or ask your agent: *"humanize this before sending"*. It calls the `voice_humaniz
 
 Everything lives in `~/.voice/` (set `VOICE_HOME` to move it).
 
-### Sources
+### Sources: wired by the agent
 
-| Source | Formats |
-|---|---|
-| Gmail / Outlook | `.mbox` (Google Takeout), JSON/JSONL dumps from an agent's email connector |
-| LinkedIn | data export `messages.csv` and `Shares.csv`, JSON from a browser tool |
-| WhatsApp | iOS and Android `.txt` exports (any date locale, AM/PM, multi-line, system lines dropped), macOS WhatsApp Desktop `ChatStorage.sqlite` (uses the "from me" flag) |
-| Slack | workspace export (channel folders of daily JSON), connector dumps |
-| X | archive `tweets.js` (+ DMs with `account.js`), JSON from a browser tool |
-| Notes | `.md` / `.txt` folders such as an Obsidian vault (front matter and code blocks stripped) |
+The tool doesn't ship a parser for any app. Connectors, exports and local databases differ for every user and change all the time, and the user's agent already knows how to reach them. The agent wires each source and writes **canonical records**, one JSON object per message:
+
+```json
+{"text": "the message exactly as sent", "is_me": true, "from": "Sender Name", "to": ["Recipient"],
+ "thread": "conversation id", "channel": "email|linkedin|whatsapp|slack|x|notes|…", "ts": "2026-03-01T10:00:00Z"}
+```
+
+Everything after that is the tool's process: email cleanup (quoted replies, signatures), chat bursts, context from the other side, a fallback when `is_me` is missing, de-identification, dedupe and the held-out split. The playbook tells the agent where each source usually lives and the rules for converting it (one record per message, include the other side, drop system and AI-written text, never pre-redact).
 
 ### De-identification
 
@@ -83,14 +83,14 @@ Picked from the hardware by default; see [`models.yaml`](models.yaml) for the fu
 
 **Verified end to end on a real user's data (Apple M5 Pro, 64 GB, macOS, Dec 2026):**
 
-- Source: a LinkedIn data export (16.5k messages, ~10.5k by the user, English + Spanish). `voice prepare` ran in ~3 s: 1,200 messages kept, 4,150 template duplicates and 145 sensitive messages dropped. The agent's de-identification check took 4 `--extra-redact` rounds (prospect companies, nicknames, a job title + employer).
+- Source: a LinkedIn data export, converted by the agent (16.5k messages, ~10.5k by the user, English + Spanish). `voice prepare` ran in ~3 s: 1,200 messages kept, 4,150 template duplicates and 145 sensitive messages dropped. The agent's de-identification check took 4 `--extra-redact` rounds (prospect companies, nicknames, a job title + employer).
 - 741 AI-style pairs written by the agent (5 parallel subagents, ~2 min).
 - `medium` (Qwen3-4B) LoRA: 5–8 min per training run. The auto-fix loop took 3 epochs → 5 epochs.
 - Final eval on 40 held-out messages: a fresh blind "is it me?" judge was right **50%** of the time (chance). The model beat an uncontaminated big-model + style-prompt baseline, voice score 0.877 vs 0.869 (narrow). AI-detector score fell from 0.18 (AI drafts) to 0.10 (real messages: 0.08). Fact lock: 92.5% of drafts passed on the first try, and every name, number and link was kept.
 - Humanize works from the CLI and from Claude Code over MCP, offline after setup (base weights load from the local cache).
 - Weak spot: Spanish output is in the user's voice but sometimes ungrammatical (Spanish was ~16% of the data). More Spanish data or a bigger model should help.
 
-Unit tests with synthetic fixtures cover importers, de-identification, fact lock and model selection (`.venv/bin/python -m pytest`).
+Unit tests with synthetic fixtures cover ingestion, de-identification, fact lock and model selection (`.venv/bin/python -m pytest`).
 
 **Not verified / stubbed:**
 
@@ -115,7 +115,7 @@ VOICE_HARDWARE=mac8 voice setup    # pretend to be another machine tier
 models.yaml                     base model catalog + hardware fit matrix
 set-up-human-voice-writer.md    the agent playbook (the product)
 voice/
-  importers/                    gmail, linkedin, whatsapp, slack, x, folder
+  ingest.py                     canonical records → messages → turns (source-agnostic)
   deid.py                       de-identification
   prepare.py                    voice_prepare + voice_add_pairs (dataset builder)
   train.py, train_cuda.py       voice_train (MLX / Unsloth)
@@ -133,3 +133,7 @@ The MCP server lives at `voice/server.py` rather than the spec's `mcp/server.py`
 ---
 
 Built by [Zelto](https://zelto.ai). Zelto evaluates and monitors AI outputs, including your voice model's.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

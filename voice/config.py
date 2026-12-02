@@ -26,8 +26,6 @@ def models_dir() -> Path:
 def ensure_dirs() -> None:
     for d in (home(), raw_dir(), dataset_dir(), models_dir()):
         d.mkdir(parents=True, exist_ok=True)
-    for sub in ("gmail", "linkedin", "whatsapp", "slack", "x", "notes"):
-        (raw_dir() / sub).mkdir(exist_ok=True)
 
 
 def _state_path() -> Path:
@@ -58,7 +56,7 @@ def update_state(**kv: Any) -> dict[str, Any]:
 def read_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    return [json.loads(l) for l in path.read_text().split("\n") if l.strip()]
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:

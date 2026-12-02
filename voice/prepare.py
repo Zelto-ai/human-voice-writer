@@ -12,8 +12,8 @@ from typing import Any
 from . import config
 from .deid import PLACEHOLDER, Deidentifier, leak_candidates, sensitive_category
 from .factlock import facts
-from .importers import import_all
-from .importers.common import Turn, group_turns
+from .ingest import import_all
+from .ingest import Turn, group_turns
 from .prompts import join_parts, messages
 
 MIN_WORDS = 2
@@ -249,7 +249,7 @@ def _stats(rows, pairs, counts, deid) -> dict:
 
 def _next_hint(rows, pairs, todo) -> str:
     if not rows:
-        return "No messages found. Save the user's writing into ~/.voice/raw/<source>/ and run voice_prepare again."
+        return "No messages found. Write canonical records (JSONL with at least `text` and `is_me`) into ~/.voice/raw/ and run voice_prepare again."
     if todo:
         return ("Check sample_to_check and leak_candidates for leftover PII; if any, re-run voice_prepare with "
                 "extra_redact. Then write AI-style versions for pairs_needed and call voice_add_pairs.")
@@ -274,7 +274,7 @@ def add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None, t
         try:
             data = json.loads(text)
         except json.JSONDecodeError:
-            data = [json.loads(l) for l in text.splitlines() if l.strip()]
+            data = [json.loads(l) for l in text.split("\n") if l.strip()]
         pairs = data
     if isinstance(pairs, dict) and "id" in pairs and ("ai" in pairs or "ai_version" in pairs):
         pairs = [pairs]  # a single {"id", "ai"} object

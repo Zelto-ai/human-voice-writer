@@ -114,5 +114,5 @@ def setup(install: bool = True, register_mcp: bool = True, clients: list[str] | 
         "model": {"id": model, "name": cat["models"][model]["name"], "est_train_minutes": fit.get("minutes")},
         "catalog_on_this_machine": fits, "deps": deps, "mcp": reg,
         "raw_dir": str(config.raw_dir()),
-        "next": "Collect the user's writing into raw_dir/<gmail|linkedin|whatsapp|slack|x|notes>/, then call voice_prepare.",
+        "next": "Wire the user's sources and write canonical records (JSONL: text, is_me, from, to, thread, channel, ts) into raw_dir, then call voice_prepare.",
     }

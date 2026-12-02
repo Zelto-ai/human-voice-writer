@@ -32,7 +32,8 @@ def voice_setup(install: bool = True, register_mcp: bool = True) -> dict[str, An
 def voice_prepare(user_name: str | None = None, user_emails: list[str] | None = None, company: str | None = None,
                   keep: list[str] | None = None, extra_redact: list[str] | None = None,
                   keep_raw: bool = False, max_messages: int = 2000) -> dict[str, Any]:
-    """Import everything in ~/.voice/raw (gmail, linkedin, whatsapp, slack, x, notes), group WhatsApp bursts,
+    """Import the canonical records the agent wrote to ~/.voice/raw/*.jsonl ({text, is_me, from, to, thread,
+    channel, ts}), group chat bursts,
     de-identify (user's own name/company kept), drop sensitive messages, dedupe, hold out a test set.
     Re-run with extra_redact=["Nickname", "Acme=COMPANY"] to redact leftovers the detector missed.
     Returns stats, a sample + leak candidates to check, and the messages that need AI-style rewrites."""

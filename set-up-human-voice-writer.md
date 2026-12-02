@@ -32,29 +32,48 @@ voice setup
 - If it returns `"ok": false` (no Apple Silicon and no NVIDIA GPU), **stop**. Tell the user in one message that v0 trains only on their own machine and needs an Apple Silicon Mac or an NVIDIA GPU. Do not offer cloud training.
 - Note `model.est_train_minutes`. It is an estimate, not a promise.
 
-## Step 1. Collect the user's writing (your own tools)
+## Step 1. Collect and convert (you wire the sources)
 
-First work out **who the user is**: their full name, the email addresses they send from, and their company. Get these from the email connector profile, the `From:` of their sent mail, `git config user.name/user.email`, or their LinkedIn profile. The user's own name and company stay in the dataset; everybody else is redacted.
+The tool doesn't parse any particular app. **You** reach each source with whatever you have (connectors, MCPs, a browser, exports on disk, local databases), and you write what you find as **canonical records**. Everything after that is the tool's process.
 
-Then save their writing into `~/.voice/raw/<source>/`. Go through the sources in this order and use whatever you can reach. **Target: 1,000–2,000 messages written by the user**, favoring recent ones (last 12 months) and outbound or sales messages: cold emails, follow-ups, DMs. Stop collecting once you reach the target.
+**First, work out who the user is:** their full name, the addresses and handles they send from, and their company. Get these from their accounts (email profile, the `From:` of sent mail, `git config`, their LinkedIn profile). The user's own name and company stay in the dataset; everybody else gets redacted.
 
-| Source | Save to | How |
-|---|---|---|
-| Gmail / Outlook | `raw/gmail/` | **Email connector/MCP:** search sent mail (`in:sent newer_than:1y`), fetch full bodies, and write a JSON file (schema below). Prefer threads that got a reply. **Otherwise:** a Google Takeout `.mbox` already on disk (look in `~/Downloads`). |
-| LinkedIn | `raw/linkedin/` | **Export on disk:** `messages.csv` and `Shares.csv` from a LinkedIn data export, if one is in `~/Downloads`. **Browser tool:** open linkedin.com/messaging, read the user's recent conversations, and save JSON `[{"conversation_id", "from", "to", "date", "text"}]`; posts as `[{"date", "text"}]`. **Otherwise:** request the export (Settings → Data privacy → Get a copy of your data → Messages) and carry on without it. |
-| WhatsApp | `raw/whatsapp/` | **macOS desktop app:** copy `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite` together with its `-wal` and `-shm` files. Copy the files; never open or modify the original. If the copy fails with a permission error, the terminal needs Full Disk Access (System Settings → Privacy & Security → Full Disk Access). That is the one OS prompt you may surface; after that, skip the step. **Otherwise:** any exported `WhatsApp Chat - *.txt` files on disk. iOS and Android formats in any language work. |
-| Slack | `raw/slack/` | **Slack connector:** search messages from the user (`from:me`), save JSON `[{"channel", "ts", "text", "user_name", "is_me": true}]` and add the surrounding messages with `"is_me": false` if you have them. **Otherwise:** a Slack export folder. |
-| X | `raw/x/` | **X archive** on disk: copy `data/tweets.js` (and `account.js` + `direct-messages.js` for DMs). **Browser tool:** read the user's recent posts and save `[{"text", "created_at"}]` as `posts.json`. |
-| Notes / docs | `raw/notes/` | Folders you can find that the user writes in, e.g. an Obsidian vault (a folder containing `.obsidian/`). Copy only `.md` and `.txt` files the user wrote themselves, not web clippings or meeting transcripts. |
-
-**Email JSON schema** (list, `{"messages": [...]}` or JSONL; extra keys are ignored):
+**Then write records.** One JSON object per message, as JSONL (or a JSON array), into `~/.voice/raw/` with any file name ending in `.jsonl` or `.json`:
 
 ```json
-{"from": "Name <me@company.com>", "to": "Name <them@x.com>", "subject": "…", "date": "2026-03-01T10:00:00Z",
- "body": "plain text body", "thread_id": "…", "labels": ["SENT"]}
+{"text": "the message exactly as sent", "is_me": true, "from": "Sender Name", "to": ["Recipient Name"],
+ "thread": "conversation id", "channel": "email", "ts": "2026-03-01T10:00:00Z", "source": "gmail"}
 ```
 
-Include the other side of a conversation when you have it; it becomes context, not training targets. The user's own messages are told apart by the `SENT` label, the desktop "from me" flag, a name or email match, or as a last resort the most frequent sender.
+| Field | |
+|---|---|
+| `text` | Required. The body exactly as written: no rewriting, summarizing or fixing typos (the typos are the voice). |
+| `is_me` | `true` if the user wrote it. **Get this right; it decides what the model learns.** If missing, the tool falls back to a name match, then the most frequent sender. |
+| `from`, `to` | Display names. Third-party names here are redacted everywhere in the dataset, so include them. |
+| `thread` | A stable conversation id. Context and bursts are grouped per thread. |
+| `channel` | `email`, `linkedin`, `linkedin_post`, `whatsapp`, `slack`, `x`, `x_dm`, `sms`, `notes`, or anything else. Chat channels get burst grouping; `email` gets quoted replies and signatures stripped. |
+| `ts` | ISO 8601 or unix seconds/ms, as precise as you can. Bursts (messages within ~2 min) need it. |
+| `source` | Optional label for stats (`gmail`, `whatsapp-desktop`, …). |
+
+**The process rules:**
+
+- **One record per message as sent.** Don't merge chat messages yourself; the tool groups bursts and learns how the user splits them.
+- **Include the other side** of each conversation with `"is_me": false`. It becomes context and is never trained on.
+- **Leave out non-messages:** system lines ("image omitted", "message deleted", missed calls, joins), reactions, bot or automated messages, auto-replies, newsletters, calendar invites, and text the user only forwarded or pasted.
+- **Leave out AI-written text.** Notes or docs an agent drafted, or messages written with an AI assistant, teach the exact tone you're removing. When unsure, leave it out.
+- **Don't redact anything yourself.** The tool de-identifies consistently, and you check its output in Step 2.
+- **Write files with a script.** Never paste message contents into the chat.
+
+**Where to look.** Use every source you can reach, skip the rest silently, and stop at **1,000–2,000 messages written by the user**, favoring recent (last 12 months) and outbound or sales messages. Typical places:
+
+- **Email:** the email connector's sent folder (`in:sent newer_than:1y`), or an `.mbox` export (e.g. Google Takeout) on disk. "Me" is the sender address.
+- **LinkedIn:** a data export in `~/Downloads` (`messages.csv` has `FROM`/`TO`/`DATE`/`CONTENT`/`CONVERSATION ID`; `Shares.csv` has posts), or the messaging page in a browser tool. "Me" is the user's own name in `FROM`.
+- **WhatsApp:** chat exports (`.txt`, iOS or Android, any locale), or the desktop app's local database. On macOS it's usually `ChatStorage.sqlite` under `~/Library/Group Containers/*WhatsApp*`, where the `ZISFROMME` column marks "me"; copy it and read the copy, never the original. It may need Full Disk Access, the one OS prompt you may surface.
+- **Slack, Teams, Discord, SMS and other chats:** the connector, or an export. "Me" is the user's id.
+- **X:** an archive (`tweets.js`, DMs) or a browser tool.
+- **Notes:** folders the user writes in themselves (e.g. an Obsidian vault), but see the AI-written rule above.
+
+A unified-inbox connector (one tool covering email, WhatsApp, LinkedIn and more) is the fastest route when the agent has one.
 
 ## Step 2. Prepare and de-identify (1–2 commands)
 
@@ -152,9 +171,9 @@ Use it: ask me to "humanize this before sending", or run  voice humanize "your d
 |---|---|
 | `uv tool install` fails on Python 3.14+ | Keep `--python 3.12`. MLX and spaCy wheels lag new Python versions. |
 | `voice: command not found` after install | Run `uv tool update-shell` and open a new shell, or call `~/.local/bin/voice`. |
-| WhatsApp DB copy: "Operation not permitted" | Full Disk Access for the terminal app. Skip WhatsApp if it is not granted. |
-| `prepare` finds 0 messages | Check `files` in the output: every file is listed with `ok`, `skipped` or `error`. Put files in the right `raw/<source>/` folder. |
-| The user's own messages are missing | Pass `--user-name` and every sending address with `--user-email`. |
+| A local app database says "Operation not permitted" | It needs Full Disk Access for the terminal app. Skip that source if it isn't granted. |
+| `prepare` finds 0 messages | Check `files` in the output: every file is listed as `ok`, `skipped` (not `.jsonl`/`.json`) or `error`. Every record needs a `text` field. |
+| The user's own messages are missing | Set `is_me` on every record (`files.<name>.without_is_me` counts the ones without it), or pass `--user-name` / `--user-email` for the fallback. |
 | `add-pairs` rejects many pairs | Copy placeholders and numbers exactly; don't add or drop any. |
 | Train: out of memory | `voice train --model tiny` (or the next model down). |
 | Train refused ("not practical") | That model doesn't fit this machine. Use the default or a smaller one. |
