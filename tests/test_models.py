@@ -28,14 +28,14 @@ def test_refuses_not_practical_models():
     assert not hardware.check_model("nope", "mac16")[0]
 
 
-def test_model_without_repo_is_refused():
+def test_blocked_model_is_refused_with_the_reason():
     ok, why = hardware.check_model("medium-alt", "mac32")
-    assert not ok and "repo" in why
+    assert not ok and "can't be trained yet" in why
 
 
 def test_next_model_up_skips_slow_and_unavailable():
     assert hardware.next_model_up("small", "mac32") == "small-alt"
-    assert hardware.next_model_up("small-alt", "mac32") == "medium"  # medium-alt has no repo yet
+    assert hardware.next_model_up("small-alt", "mac32") == "medium"  # medium-alt is blocked
     assert hardware.next_model_up("small-alt", "mac8") is None  # medium is ⚠️ ~2 h, large is ❌
     assert hardware.next_model_up("medium", "mac16") is None  # large on 16 GB is ⚠️ 2 h+
 

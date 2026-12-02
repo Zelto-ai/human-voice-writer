@@ -50,6 +50,13 @@ def _learned_channels(st: dict) -> dict:
     return known_channels(rec)
 
 
+def voice_export(model: str | None = None, fmt: str = "gguf", quant: str = "Q4_K_M",
+                 ollama_name: str | None = None) -> dict[str, Any]:
+    """CLI only: package the trained model for llama.cpp / Ollama / LM Studio."""
+    from .export import export
+    return export(model=model, fmt=fmt, quant=quant, ollama_name=ollama_name)
+
+
 def voice_status() -> dict[str, Any]:
     from .train import job_status
     st = config.load_state()

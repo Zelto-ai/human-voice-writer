@@ -140,6 +140,8 @@ def check_model(model_id: str, tier: str | None) -> tuple[bool, str]:
     m = cat["models"][model_id]
     if not m.get("hf"):
         return False, f"{m['name']} has no verified repo in models.yaml yet"
+    if m.get("trainable") is False:
+        return False, f"{m['name']} can't be trained yet: {m.get('blocked', 'not supported')}"
     fit = model_fit(model_id, tier)
     if fit["status"] == "no":
         return False, f"{m['name']} is not practical on {cat['tiers'][tier]['label']}: {fit.get('note', '')}".strip()

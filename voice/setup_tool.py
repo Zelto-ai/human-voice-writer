@@ -104,6 +104,8 @@ def model_options(tier: str) -> list[dict[str, Any]]:
     """Every catalog model that can train here, in upgrade order, default first."""
     cat = hardware.load_catalog()
     default = hardware.default_model(tier)
+    from .bench import measured_minutes
+    measured = measured_minutes()
     opts = []
     for mid in cat["order"]:
         ok, note = hardware.check_model(mid, tier)
@@ -111,7 +113,8 @@ def model_options(tier: str) -> list[dict[str, Any]]:
             continue
         spec, fit = cat["models"][mid], hardware.model_fit(mid, tier)
         opts.append({"id": mid, "name": spec["name"], "size_b": spec["size_b"], "best_for": spec.get("best_for"),
-                     "status": fit["status"], "est_train_minutes": fit.get("minutes"),
+                     "status": fit["status"], "est_train_minutes": measured.get(mid, fit.get("minutes")),
+                     "minutes_measured_here": mid in measured,
                      **({"note": fit["note"]} if fit.get("note") else {}), "default": mid == default})
     return sorted(opts, key=lambda o: not o["default"])
 

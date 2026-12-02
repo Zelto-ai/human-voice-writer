@@ -27,7 +27,7 @@ def test_setup_is_a_diagnostic_and_applies_model_choice(voice_home, monkeypatch)
     res = tools.voice_setup(install=False, register_mcp=False)
     assert res["model"]["id"] == "small" and res["model"]["is_default"]
     ids = [m["id"] for m in res["models"]]
-    assert ids[0] == "small" and "large" in ids and "medium-alt" not in ids  # no repo yet
+    assert ids[0] == "small" and "large" in ids and "medium-alt" not in ids  # not trainable yet
     assert isinstance(res["local_sources"], list)
     picked = tools.voice_setup(install=False, register_mcp=False, model="tiny", scan=False)
     assert picked["model"]["id"] == "tiny" and not picked["model"]["is_default"]

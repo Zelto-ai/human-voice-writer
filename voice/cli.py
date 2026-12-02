@@ -68,6 +68,17 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument("-n", type=int, default=1)
     h.add_argument("--json", action="store_true", help="print the full JSON result")
 
+    x = sub.add_parser("export", help="merge the adapter and export GGUF (+ Ollama Modelfile) or HF safetensors")
+    x.add_argument("--model")
+    x.add_argument("--format", dest="fmt", default="gguf", choices=["gguf", "hf"])
+    x.add_argument("--quant", default="Q4_K_M", help="Q4_K_M (default), Q5_K_M, Q8_0 or F16")
+    x.add_argument("--ollama-name", help="also run `ollama create <name>` if Ollama is installed")
+    x.add_argument("--print-system", action="store_true", help="print the system prompt the model was trained with")
+
+    b = sub.add_parser("bench", help="measure training time for the catalog models on this Mac")
+    b.add_argument("--models", nargs="*", help="catalog ids (default: every model that fits)")
+    b.add_argument("--iters", type=int, default=30)
+
     sub.add_parser("status", help="models, default, last eval")
     sub.add_parser("mcp", help="run the MCP stdio server")
 
@@ -98,6 +109,15 @@ def main(argv: list[str] | None = None) -> int:
             print(res.get("error", "failed"), file=sys.stderr)
             print(res.get("original", msg))
             return 1
+    elif args.cmd == "export":
+        if args.print_system:
+            from .prompts import SYSTEM
+            print(SYSTEM)
+        else:
+            _print(tools.voice_export(args.model, args.fmt, args.quant, args.ollama_name))
+    elif args.cmd == "bench":
+        from .bench import bench
+        _print(bench(args.models, args.iters))
     elif args.cmd == "status":
         _print(tools.voice_status())
     elif args.cmd == "mcp":

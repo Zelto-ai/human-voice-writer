@@ -78,9 +78,14 @@ models:
       nvidia16: {status: "ok", minutes: 15}
   medium-alt:
     name: Inkling-2-Mini
-    # Repo id not verified yet. Fill it in to enable this model; until then selection skips it.
-    hf: null
-    size_b: 3.4
+    hf: thinkingmachines/Inkling-2-Mini
+    mlx: lmstudio-community/Inkling-2-Mini-MLX-4bit
+    # 26.4B-parameter multimodal mixture-of-experts reasoning model (not 3.4B). mlx-lm can't load it; mlx-vlm
+    # 0.8.2 can, but its LoRA training for this architecture is broken (fused Metal kernels without a backward
+    # pass, then losses above uniform after working around them). Re-enable when mlx-vlm training works.
+    trainable: false
+    blocked: "LoRA training for Inkling isn't supported by mlx-vlm 0.8.2 yet"
+    size_b: 26.4
     best_for: strongest "sounds human" result found on X
     fits:
       mac8:     {status: "warn", minutes: 120, note: "training slow, running OK"}
