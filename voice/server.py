@@ -14,18 +14,21 @@ mcp = FastMCP(
     "voice",
     instructions=(
         "Train a small LLM on the user's writing, locally, then rewrite drafts in their voice. "
-        "Setup order: voice_setup → (collect into ~/.voice/raw) → voice_prepare → voice_add_pairs → "
-        "voice_train → voice_eval. Use voice_humanize before sending any outreach. Never quote raw "
+        "Setup order: voice_setup (diagnostic) → show the user the plan and ask once: go, customize or add a "
+        "source → collect canonical records into ~/.voice/raw → voice_prepare → voice_add_pairs → voice_train → "
+        "voice_eval. Use voice_humanize before sending any outreach. Never quote raw "
         "personal messages back to the user or into logs."
     ),
 )
 
 
 @mcp.tool()
-def voice_setup(install: bool = True, register_mcp: bool = True) -> dict[str, Any]:
-    """Detect hardware (Apple Silicon / NVIDIA), pick the base model from models.yaml, install local
-    training deps and register this MCP with the agents found. Returns machine profile, chosen model, next step."""
-    return tools.voice_setup(install=install, register_mcp=register_mcp)
+def voice_setup(install: bool = True, register_mcp: bool = True, model: str | None = None) -> dict[str, Any]:
+    """Diagnostic + setup. Detects hardware, lists the models that can train here (default first), scans the
+    usual places for local sources (exports, app databases, note folders; paths only, never contents),
+    installs local deps and registers this MCP. Show the user the plan before collecting anything.
+    Call again with model=<id> to apply the user's model choice."""
+    return tools.voice_setup(install=install, register_mcp=register_mcp, model=model)
 
 
 @mcp.tool()

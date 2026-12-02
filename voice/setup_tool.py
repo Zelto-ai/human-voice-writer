@@ -92,7 +92,25 @@ def register(clients: list[str] | None = None) -> dict[str, str]:
     return out
 
 
-def setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None) -> dict[str, Any]:
+def model_options(tier: str) -> list[dict[str, Any]]:
+    """Every catalog model that can train here, in upgrade order, default first."""
+    cat = hardware.load_catalog()
+    default = hardware.default_model(tier)
+    opts = []
+    for mid in cat["order"]:
+        ok, note = hardware.check_model(mid, tier)
+        if not ok:
+            continue
+        spec, fit = cat["models"][mid], hardware.model_fit(mid, tier)
+        opts.append({"id": mid, "name": spec["name"], "size_b": spec["size_b"], "best_for": spec.get("best_for"),
+                     "status": fit["status"], "est_train_minutes": fit.get("minutes"),
+                     **({"note": fit["note"]} if fit.get("note") else {}), "default": mid == default})
+    return sorted(opts, key=lambda o: not o["default"])
+
+
+def setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None,
+          model: str | None = None, scan: bool = True) -> dict[str, Any]:
+    """The diagnostic: machine, models that fit, local sources found. Call again with `model` to apply a choice."""
     config.ensure_dirs()
     m = hardware.detect()
     profile = m.to_dict()
@@ -101,18 +119,26 @@ def setup(install: bool = True, register_mcp: bool = True, clients: list[str] | 
         return {"ok": False, "machine": profile, "error": m.reason,
                 "next": "Stop and tell the user: local training needs an Apple Silicon Mac or an NVIDIA GPU (v0)."}
     cat = hardware.load_catalog()
-    model = hardware.default_model(m.tier)
-    fit = hardware.model_fit(model, m.tier)
+    chosen = model or (config.load_state().get("setup") or {}).get("model") or hardware.default_model(m.tier)
+    ok, why = hardware.check_model(chosen, m.tier)
+    if not ok:
+        return {"ok": False, "machine": profile, "error": f"model '{chosen}' can't train here: {why}",
+                "models": model_options(m.tier)}
     deps = install_deps(m.backend) if install else {"skipped": True}
     reg = register(clients) if register_mcp else {"skipped": True}
-    config.update_state(machine=profile, setup={"supported": True, "model": model, "tier": m.tier})
-    fits = {mid: {"status": spec["fits"].get(m.tier, {}).get("status", "no"),
-                  "minutes": spec["fits"].get(m.tier, {}).get("minutes")}
-            for mid, spec in cat["models"].items()}
-    return {
+    config.update_state(machine=profile, setup={"supported": True, "model": chosen, "tier": m.tier})
+    fit = hardware.model_fit(chosen, m.tier)
+    out: dict[str, Any] = {
         "ok": True, "machine": profile, "tier_label": cat["tiers"][m.tier]["label"],
-        "model": {"id": model, "name": cat["models"][model]["name"], "est_train_minutes": fit.get("minutes")},
-        "catalog_on_this_machine": fits, "deps": deps, "mcp": reg,
-        "raw_dir": str(config.raw_dir()),
-        "next": "Wire the user's sources and write canonical records (JSONL: text, is_me, from, to, thread, channel, ts) into raw_dir, then call voice_prepare.",
+        "model": {"id": chosen, "name": cat["models"][chosen]["name"], "est_train_minutes": fit.get("minutes"),
+                  "is_default": chosen == hardware.default_model(m.tier)},
+        "models": model_options(m.tier),
+        "deps": deps, "mcp": reg, "raw_dir": str(config.raw_dir()),
     }
+    if scan:
+        from .diagnose import scan_local_sources
+        out["local_sources"] = scan_local_sources()
+    out["next"] = ("Add the sources your own connectors can reach (count-only probes), show the user the plan "
+                   "(model + sources) and ask once: go with it, customize, or add a source. Then wire the chosen "
+                   "sources into raw_dir as canonical JSONL and call voice_prepare.")
+    return out

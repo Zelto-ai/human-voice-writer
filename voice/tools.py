@@ -6,9 +6,10 @@ from typing import Any
 from . import config
 
 
-def voice_setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None) -> dict[str, Any]:
+def voice_setup(install: bool = True, register_mcp: bool = True, clients: list[str] | None = None,
+                model: str | None = None, scan: bool = True) -> dict[str, Any]:
     from .setup_tool import setup
-    return setup(install=install, register_mcp=register_mcp, clients=clients)
+    return setup(install=install, register_mcp=register_mcp, clients=clients, model=model, scan=scan)
 
 
 def voice_prepare(user_name: str | None = None, user_emails: list[str] | None = None, company: str | None = None,

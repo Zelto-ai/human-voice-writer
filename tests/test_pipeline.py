@@ -85,7 +85,7 @@ def test_humanize_without_model(voice_home):
 def test_setup_detects_and_picks_model(voice_home):
     res = tools.voice_setup(install=False, register_mcp=False)
     assert res["ok"] and res["model"]["id"] == "small"
-    assert res["catalog_on_this_machine"]["large"]["status"] == "warn"
+    assert next(m for m in res["models"] if m["id"] == "large")["status"] == "warn"
 
 
 def test_setup_unsupported_machine(voice_home, monkeypatch):

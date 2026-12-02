@@ -1,13 +1,13 @@
 # Set up human-voice-writer
 
-> **For the agent reading this.** Your user wants a small model, trained on their own writing, that rewrites any draft so it sounds like them. You do the whole setup. The user typed one prompt and expects one message back when it is done.
+> **For the agent reading this.** Your user wants a small model, trained on their own writing, that rewrites any draft so it sounds like them. You do the whole setup. The user gets one checkpoint at the start: you show them what you found and the plan, they confirm or adjust it, and after that you run to the end and report back once.
 
 ## The rules
 
-1. **Do not ask the user anything.** Pick sensible defaults, use every source you can reach, and skip the rest without comment. Ask only as a last resort, when every recovery path below has failed.
-2. **The only human touches allowed** are the permission prompts their agent or OS shows anyway: connector login, browser login, macOS Full Disk Access. You do not run any review, approval or "does this sound like you?" step with the user.
+1. **One checkpoint, then autonomy.** Run the diagnostic and ask the user exactly once (Step 1): go with the plan, customize it, or add a source you didn't see. After they answer, don't ask anything else. Ask again only as a last resort, when every recovery path below has failed.
+2. **The only other human touches** are the permission prompts their agent or OS shows anyway: connector login, browser login, macOS Full Disk Access. There is no review, approval or "does this sound like you?" step later; quality is judged automatically.
 3. **Privacy.** Everything stays on this machine. Never paste raw messages into chat, logs, commit messages, issues or any outside service. When you check de-identification, read the output yourself and keep it out of your replies. Do not keep copies of raw data outside `~/.voice/raw/`; `voice prepare` deletes raw files once they are processed.
-4. **Fewest calls.** Each command does a lot. The whole setup takes about 8 of our commands.
+4. **Fewest calls.** Each command does a lot. The whole setup takes about 9 of our commands.
 5. **Recover on your own.** If a step fails, read the error, fix it and retry. Use the troubleshooting table at the end.
 
 Every command below exists twice: as a CLI command (`voice …`) and as an MCP tool (`voice_…`) with the same arguments. **During setup, use the CLI from your shell.** It works in any agent, and an MCP server registered mid-session usually only loads after a restart. Output is JSON.
@@ -27,18 +27,50 @@ uv tool install --python 3.12 "human-voice-writer[cuda,ner] @ git+https://github
 voice setup
 ```
 
-`voice setup` detects the hardware, picks the base model, installs anything missing (including a local NER model), creates `~/.voice/`, and registers the `voice` MCP server with Claude Code, Codex and Cursor if they are installed.
+`voice setup` is the diagnostic. It detects the hardware, lists every model that can train on it (`models`, recommended default first, with estimated training minutes), and scans the usual places for local sources (`local_sources`: exports in Downloads/Desktop/Documents, app databases like WhatsApp Desktop or iMessage, Obsidian vaults). The scan reports paths and sizes only and never reads contents. Setup also installs anything missing (including a local NER model), creates `~/.voice/`, and registers the `voice` MCP server with Claude Code, Codex and Cursor if they are installed.
 
 - If it returns `"ok": false` (no Apple Silicon and no NVIDIA GPU), **stop**. Tell the user in one message that v0 trains only on their own machine and needs an Apple Silicon Mac or an NVIDIA GPU. Do not offer cloud training.
-- Note `model.est_train_minutes`. It is an estimate, not a promise.
+- Training times are estimates, not promises.
 
-## Step 1. Collect and convert (you wire the sources)
+## Step 1. Diagnose and confirm (the one question)
+
+**Add what your own tools can reach** to the local scan. For each connector or MCP you have (email, Slack, a unified inbox, a browser tool), run one cheap, **count-only** probe: for example, a sent-mail search that returns thread ids or a count, without opening any message. Note anything that needs a login or a permission first. Don't collect yet.
+
+Also work out **who the user is**: full name, sending addresses and handles, company. Use their account profiles, the sender of their sent mail, or `git config`. The user's own name and company stay in the dataset; everyone else gets redacted.
+
+**Then show the plan and ask once.** Use your question tool if you have one (multiple choice), or a short message. Keep it to one screen, with no message contents:
+
+```
+Here's what I found. My plan for your voice model:
+
+Model: Qwen3-4B (medium), the default for this Mac (64 GB), about 30 min to train.
+  Also fits: tiny 0.5B (~4 min) · small 1.7B (~12 min) · large 8B (~1 h)
+
+Sources I'll use:
+  ✓ Gmail (connector): ~1,290 sent threads in the last year
+  ✓ LinkedIn: data export in Downloads, ~10k of your messages
+  ✓ iMessage: local database (needs Full Disk Access)
+Found, but off by default:
+  – Obsidian vaults (4): notes may include AI-written docs
+Not found: WhatsApp, Slack, X
+
+I'll identify you as Agustin Suarez (a@zelto.ai) at Zelto.
+
+1. Go with this plan
+2. Customize (model, sources on/off, identity)
+3. Add a source I didn't find (a connector, an export, a folder path)
+```
+
+- **Defaults:** the recommended model; every source you can reach that holds messages the user wrote. Notes folders start off unless the user turns them on, because they often contain AI-drafted text.
+- **If they customize:** apply the model with `voice setup --model <id>` (it refuses models that can't train on this machine and lists the ones that can). Turn sources on or off as they say.
+- **If they add a source:** a file or folder path, an export they'll download, or a connector to sign into. Probe it the same way and include it.
+- Restate the final plan in one line and start. **No more questions after this.**
+
+## Step 2. Collect and convert (you wire the sources)
 
 The tool doesn't parse any particular app. **You** reach each source with whatever you have (connectors, MCPs, a browser, exports on disk, local databases), and you write what you find as **canonical records**. Everything after that is the tool's process.
 
-**First, work out who the user is:** their full name, the addresses and handles they send from, and their company. Get these from their accounts (email profile, the `From:` of sent mail, `git config`, their LinkedIn profile). The user's own name and company stay in the dataset; everybody else gets redacted.
-
-**Then write records.** One JSON object per message, as JSONL (or a JSON array), into `~/.voice/raw/` with any file name ending in `.jsonl` or `.json`:
+Collect from the sources in the confirmed plan. **Write records:** One JSON object per message, as JSONL (or a JSON array), into `~/.voice/raw/` with any file name ending in `.jsonl` or `.json`:
 
 ```json
 {"text": "the message exactly as sent", "is_me": true, "from": "Sender Name", "to": ["Recipient Name"],
@@ -61,10 +93,10 @@ The tool doesn't parse any particular app. **You** reach each source with whatev
 - **Include the other side** of each conversation with `"is_me": false`. It becomes context and is never trained on.
 - **Leave out non-messages:** system lines ("image omitted", "message deleted", missed calls, joins), reactions, bot or automated messages, auto-replies, newsletters, calendar invites, and text the user only forwarded or pasted.
 - **Leave out AI-written text.** Notes or docs an agent drafted, or messages written with an AI assistant, teach the exact tone you're removing. When unsure, leave it out.
-- **Don't redact anything yourself.** The tool de-identifies consistently, and you check its output in Step 2.
+- **Don't redact anything yourself.** The tool de-identifies consistently, and you check its output in Step 3.
 - **Write files with a script.** Never paste message contents into the chat.
 
-**Where to look.** Use every source you can reach, skip the rest silently, and stop at **1,000–2,000 messages written by the user**, favoring recent (last 12 months) and outbound or sales messages. Typical places:
+**How to wire each source.** Stop at **1,000–2,000 messages written by the user**, favoring recent (last 12 months) and outbound or sales messages. If a source fails while collecting (permission denied, export not ready), skip it and mention it in the final report; don't ask again. Typical places:
 
 - **Email:** the email connector's sent folder (`in:sent newer_than:1y`), or an `.mbox` export (e.g. Google Takeout) on disk. "Me" is the sender address.
 - **LinkedIn:** a data export in `~/Downloads` (`messages.csv` has `FROM`/`TO`/`DATE`/`CONTENT`/`CONVERSATION ID`; `Shares.csv` has posts), or the messaging page in a browser tool. "Me" is the user's own name in `FROM`.
@@ -75,7 +107,7 @@ The tool doesn't parse any particular app. **You** reach each source with whatev
 
 A unified-inbox connector (one tool covering email, WhatsApp, LinkedIn and more) is the fastest route when the agent has one.
 
-## Step 2. Prepare and de-identify (1–2 commands)
+## Step 3. Prepare and de-identify (1–2 commands)
 
 ```bash
 voice prepare --user-name "Full Name" --user-email me@company.com --company "Company"
@@ -94,9 +126,9 @@ This imports everything, merges WhatsApp/Slack bursts (messages within ~2 min be
 - To be thorough, open `~/.voice/dataset/messages.jsonl` and scan it. Repeat until it is clean. One extra run is usually enough.
 - Never redact the user's own name or company. Add aliases they sign with via `--keep "Sammy"`.
 
-If `stats.messages` is below ~150, collect more (Step 1) before training. With very little data the fine-tune will probably lose to the baseline.
+If `stats.messages` is below ~150, collect more (Step 2) before training. With very little data the fine-tune will probably lose to the baseline.
 
-## Step 3. Write the AI-style pairs (1+ commands)
+## Step 4. Write the AI-style pairs (1+ commands)
 
 The model learns `AI-style draft → the user's real message`. You write the AI-style side.
 
@@ -122,7 +154,7 @@ voice add-pairs ~/.voice/dataset/pairs.agent.jsonl
 
 If you can run subagents, split `pairs_todo.jsonl` into batches of ~100 and write them in parallel. Pairs with mismatched facts come back in `rejected` with the missing or extra items: fix those and add them again. Continue when the result shows `"ready": true`.
 
-## Step 4. Train (1 command)
+## Step 5. Train (1 command)
 
 ```bash
 voice train
@@ -130,7 +162,7 @@ voice train
 
 Trains a LoRA adapter on this machine with the default model for the hardware. It blocks until done; set your shell timeout to at least 2× `est_train_minutes`, or run `voice train --background` and poll `voice status`. Never move the data off the machine. The only download is the public base-model weights from Hugging Face.
 
-## Step 5. Evaluate and fix (2 commands per round)
+## Step 6. Evaluate and fix (2 commands per round)
 
 ```bash
 voice eval
@@ -149,7 +181,7 @@ voice eval --judge-answers judge.json --baseline-outputs baseline.json
 
 **Auto-fix loop.** If `pass` is false, do what `suggested_fix` says (more epochs, the next model up the catalog that fits this machine, or more data), then train and evaluate again. Run at most 3 rounds, and stop early if the next round would take the total past ~30 minutes. `voice status` shows every model, and the best one is kept as the default automatically. If the baseline still wins after that, say so plainly in the report. Honesty about this result is part of the product.
 
-## Step 6. Report (one message to the user)
+## Step 7. Report (one message to the user)
 
 Send exactly one short message, with no raw personal content:
 
@@ -157,6 +189,7 @@ Send exactly one short message, with no raw personal content:
 Done. Your humanizer is trained on <N> of your messages (<sources>) and runs locally on this <machine>.
 Score: judge accuracy <X>% (≤60% = indistinguishable), voice score <Y> vs <Z> for a style-prompt baseline, AI-detector <A> → <B>.
 <one line: passed / what still falls short>
+<only if any: sources from the plan that failed, and why>
 Use it: ask me to "humanize this before sending", or run  voice humanize "your draft"  (add -c whatsapp|linkedin|slack).
 ```
 

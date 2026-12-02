@@ -28,10 +28,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="voice", description="Train a small LLM on your writing, locally. Humanize drafts in your voice.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("setup", help="detect hardware, pick model, install deps, register MCP")
+    s = sub.add_parser("setup", help="diagnostic: machine, models that fit, local sources; installs deps, registers MCP")
     s.add_argument("--no-install", action="store_true")
     s.add_argument("--no-register", action="store_true")
     s.add_argument("--clients", nargs="*", help="claude codex cursor (default: auto-detect)")
+    s.add_argument("--model", help="use this catalog model instead of the default for the machine")
+    s.add_argument("--no-scan", action="store_true", help="skip the local source scan")
 
     p = sub.add_parser("prepare", help="import ~/.voice/raw, de-identify, build dataset")
     p.add_argument("--user-name")
@@ -70,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     if args.cmd == "setup":
-        _print(tools.voice_setup(install=not args.no_install, register_mcp=not args.no_register, clients=args.clients))
+        _print(tools.voice_setup(install=not args.no_install, register_mcp=not args.no_register, clients=args.clients,
+                                 model=args.model, scan=not args.no_scan))
     elif args.cmd == "prepare":
         _print(tools.voice_prepare(args.user_name, args.user_emails, args.company, args.keep, args.extra_redact,
                                    args.keep_raw, args.max_messages))

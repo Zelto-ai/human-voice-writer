@@ -4,7 +4,7 @@
 
 Built for sales and GTM outreach: cold emails, LinkedIn DMs and follow-ups, where an AI tone costs you replies. You write a draft (or let an AI write it), run it through `voice humanize`, and get the same message back in your voice: same names, numbers, links and ask.
 
-- **One prompt.** Your agent (Claude Code, Cursor, Codex) does the whole setup: collect, de-identify, build the dataset, train, evaluate, fix.
+- **One prompt, one confirmation.** Your agent (Claude Code, Cursor, Codex) shows you what it found and the plan, then does the whole setup: collect, de-identify, build the dataset, train, evaluate, fix.
 - **Local and private.** Training and inference run on your Mac (MLX) or your NVIDIA GPU. Your messages never leave the machine. No cloud GPUs, no API key after setup.
 - **Fact lock.** Names, numbers, links and the ask can't change. If the model changes one, it regenerates; if it keeps failing, you get your original draft back.
 - **Measured, not vibes.** An automatic eval compares the fine-tune with a "big model + style prompt" baseline on your own held-out messages, and says so if the fine-tune loses.
@@ -17,7 +17,7 @@ Tell your agent:
 install gtm.zelto.ai/set-up-human-voice-writer.md
 ```
 
-That's it. The agent follows [`set-up-human-voice-writer.md`](set-up-human-voice-writer.md) and finishes with one message: your score and how to use it. The only other things you may see are the permission prompts your agent or OS shows anyway (connector login, macOS Full Disk Access for WhatsApp).
+The agent follows [`set-up-human-voice-writer.md`](set-up-human-voice-writer.md). First it runs a diagnostic: which models can train on your machine and which sources it can reach (connectors, exports on disk, local app databases, note folders). Then it asks you **once**: go with that plan, customize it (model, sources), or add a source it didn't see. After that it runs to the end and finishes with one message: your score and how to use it. The only other things you may see are the permission prompts your agent or OS shows anyway (connector login, macOS Full Disk Access).
 
 Then:
 
@@ -39,7 +39,8 @@ Or ask your agent: *"humanize this before sending"*. It calls the `voice_humaniz
 
 | Step | Command (CLI / MCP) | What happens |
 |---|---|---|
-| Setup | `voice setup` / `voice_setup` | Detects hardware, picks a base model from [`models.yaml`](models.yaml), installs local deps, registers the MCP server |
+| Setup | `voice setup` / `voice_setup` | The diagnostic: hardware, the models that fit (from [`models.yaml`](models.yaml)), and local sources found (paths only). Installs local deps, registers the MCP server. `--model` applies your choice |
+| Confirm | the agent asks you once | Go with the plan, customize it, or add a source |
 | Collect | the agent's own tools | The agent wires each source it can reach and writes canonical records to `~/.voice/raw/*.jsonl` |
 | Prepare | `voice prepare` / `voice_prepare` | Loads the records, merges chat bursts (~2 min), strips email quotes and signatures, de-identifies, drops sensitive messages, dedupes, holds out ~12%, deletes raw files |
 | Pairs | `voice add-pairs` / `voice_add_pairs` | The agent writes an "AI-style" version of each message; pairs whose facts don't match are rejected |
