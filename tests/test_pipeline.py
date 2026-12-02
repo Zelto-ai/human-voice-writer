@@ -103,3 +103,17 @@ def test_rerun_with_raw_kept_is_stable_and_extra_terms_persist(voice_home):
     b = tools.voice_prepare(keep_raw=True)
     assert b["stats"]["messages"] == a["stats"]["messages"]
     assert "pricing sheet" not in json.dumps(read_jsonl(voice_home / "dataset" / "messages.jsonl"))
+
+
+def test_rerun_eval_keeps_the_judge_verdict(voice_home):
+    tools.voice_prepare(user_name="Sam Rivera")
+    todo = read_jsonl(voice_home / "dataset" / "pairs_todo.jsonl")
+    tools.voice_add_pairs(pairs=[{"id": t["id"], "ai": ai_style(t["text"])} for t in todo])
+    tools.voice_train()
+    ev = tools.voice_eval()
+    wrong = {p["pair_id"]: "a" for p in ev["judge"]["pairs"]}
+    tools.voice_eval(judge_answers=wrong)
+    judged = tools.voice_status()["last_eval"]["judge_accuracy"]
+    assert judged is not None
+    tools.voice_eval()  # automatic-only re-run
+    assert tools.voice_status()["last_eval"]["judge_accuracy"] == judged

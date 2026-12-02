@@ -262,14 +262,21 @@ def _save_eval(rec: dict, run: dict, verdict: dict) -> None:
     summary = {"at": run["at"], "pass": verdict["pass"], "checks": verdict["checks"],
                "voice_score": run["scores"]["fine-tune"]["voice_score"],
                "judge_accuracy": run.get("judge_accuracy")}
-    best = None
     for m in st.get("models", []):
-        if m["id"] == rec["id"]:
-            m["eval"] = summary
-    # default = best passing model, else best voice_score
+        if m["id"] != rec["id"]:
+            continue
+        prior = m.get("eval") or {}
+        # The "is it me?" verdict belongs to the model, not the run: an automatic-only re-run keeps it.
+        if summary["judge_accuracy"] is None and prior.get("judge_accuracy") is not None:
+            summary["judge_accuracy"] = prior["judge_accuracy"]
+            summary["checks"] = {**summary["checks"], "is_it_me_judge": prior["judge_accuracy"] <= TARGETS["judge_accuracy_max"]}
+            summary["pass"] = all(summary["checks"].values())
+        m["eval"] = summary
+    # default = best passing model, then models with a judge verdict, then best voice_score
     scored = [m for m in st.get("models", []) if m.get("eval")]
     if scored:
-        best = max(scored, key=lambda m: (m["eval"]["pass"], m["eval"]["voice_score"]))
+        best = max(scored, key=lambda m: (m["eval"]["pass"], m["eval"].get("judge_accuracy") is not None,
+                                          m["eval"]["voice_score"]))
         st["default_model"] = best["id"]
     st["last_eval"] = {"model": rec["id"], **summary}
     config.save_state(st)
