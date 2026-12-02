@@ -1,0 +1,108 @@
+# Base model catalog (SPEC §6a). Add models here without code changes.
+#
+# Each model has:
+#   hf:      Hugging Face repo used for NVIDIA (Unsloth/TRL) and, if `mlx` is empty, for MLX too
+#   mlx:     optional MLX-specific repo (mlx_lm loads plain HF repos for supported architectures)
+#   size_b:  parameters, in billions
+#   fits:    per hardware tier: status (ok | warn | no), minutes (rough train time for ~1,000
+#            messages, 3 epochs), optional `quant: 4bit` and a note.
+#
+# Tiers: mac8, mac16, mac32 (32 GB+), nvidia8 (6–15 GB VRAM), nvidia16 (16 GB+ VRAM).
+# Times are estimates from the spec, not measured yet. Replace with real numbers (SPEC §9).
+
+tiers:
+  mac8:     {label: "Mac 8 GB (M1/M2)", backend: mlx, default: tiny}
+  mac16:    {label: "Mac 16 GB (M1-M4)", backend: mlx, default: small}
+  mac32:    {label: "Mac 32 GB+ (Pro/Max)", backend: mlx, default: medium}
+  nvidia8:  {label: "PC NVIDIA 8 GB (RTX 3060/4060)", backend: cuda, default: small}
+  nvidia16: {label: "PC NVIDIA 16-24 GB (RTX 4080/4090/5060 Ti 16G)", backend: cuda, default: medium}
+
+# Upgrade order the agent walks when eval fails ("next model up the catalog").
+order: [tiny, tiny-q3, small, small-alt, medium-alt, medium, large]
+
+models:
+  tiny:
+    name: Qwen2.5-0.5B-Instruct
+    hf: Qwen/Qwen2.5-0.5B-Instruct
+    size_b: 0.5
+    best_for: fastest, OK quality for short DMs
+    fits:
+      mac8:     {status: "ok", minutes: 10}
+      mac16:    {status: "ok", minutes: 6}
+      mac32:    {status: "ok", minutes: 4}
+      nvidia8:  {status: "ok", minutes: 4}
+      nvidia16: {status: "ok", minutes: 2}
+  tiny-q3:
+    name: Qwen3-0.6B
+    hf: Qwen/Qwen3-0.6B
+    size_b: 0.6
+    best_for: same, slightly better multilingual
+    fits:
+      mac8:     {status: "ok", minutes: 12}
+      mac16:    {status: "ok", minutes: 7}
+      mac32:    {status: "ok", minutes: 5}
+      nvidia8:  {status: "ok", minutes: 5}
+      nvidia16: {status: "ok", minutes: 2}
+  small:
+    name: Qwen3-1.7B
+    hf: Qwen/Qwen3-1.7B
+    size_b: 1.7
+    best_for: best balance for emails
+    fits:
+      mac8:     {status: "ok", minutes: 35}
+      mac16:    {status: "ok", minutes: 20}
+      mac32:    {status: "ok", minutes: 12}
+      nvidia8:  {status: "ok", minutes: 12}
+      nvidia16: {status: "ok", minutes: 6}
+  small-alt:
+    name: SmolLM2-1.7B-Instruct
+    hf: HuggingFaceTB/SmolLM2-1.7B-Instruct
+    size_b: 1.7
+    best_for: English-only alternative
+    fits:
+      mac8:     {status: "ok", minutes: 35}
+      mac16:    {status: "ok", minutes: 20}
+      mac32:    {status: "ok", minutes: 12}
+      nvidia8:  {status: "ok", minutes: 12}
+      nvidia16: {status: "ok", minutes: 6}
+  medium:
+    name: Qwen3-4B
+    hf: Qwen/Qwen3-4B
+    size_b: 4
+    best_for: higher quality, longer emails
+    fits:
+      mac8:     {status: "warn", minutes: 120, note: "training slow (1-3 h), running OK"}
+      mac16:    {status: "ok", minutes: 50}
+      mac32:    {status: "ok", minutes: 30}
+      nvidia8:  {status: "warn", minutes: 35, quant: 4bit, note: "4-bit only"}
+      nvidia16: {status: "ok", minutes: 15}
+  medium-alt:
+    name: Inkling-2-Mini
+    # Repo id not verified yet. Fill it in to enable this model; until then selection skips it.
+    hf: null
+    size_b: 3.4
+    best_for: strongest "sounds human" result found on X
+    fits:
+      mac8:     {status: "warn", minutes: 120, note: "training slow, running OK"}
+      mac16:    {status: "ok", minutes: 45}
+      mac32:    {status: "ok", minutes: 25}
+      nvidia8:  {status: "warn", minutes: 30, quant: 4bit, note: "4-bit only"}
+      nvidia16: {status: "ok", minutes: 12}
+  large:
+    name: Qwen3-8B
+    hf: Qwen/Qwen3-8B
+    mlx_4bit: mlx-community/Qwen3-8B-4bit
+    size_b: 8
+    best_for: best quality
+    fits:
+      mac8:     {status: "no", note: "cannot train; running is tight"}
+      mac16:    {status: "warn", minutes: 120, quant: 4bit, note: "4-bit, slow (2 h+)"}
+      mac32:    {status: "ok", minutes: 60}
+      nvidia8:  {status: "no", note: "cannot train; runs only in 4-bit"}
+      nvidia16: {status: "ok", minutes: 30, quant: 4bit}
+
+# Local AI-text detector used by voice_eval. `heuristic` needs nothing extra.
+# Set `hf` to a local-capable classifier (needs transformers + torch) to use a model instead.
+detector:
+  kind: heuristic
+  hf: null
