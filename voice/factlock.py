@@ -1,0 +1,158 @@
+"""Fact lock: names, numbers, links and the ask in the draft must survive the rewrite unchanged,
+and the rewrite must not introduce new numbers, links or emails."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .deid import COMMON, EMAIL, PLACEHOLDER, URL
+
+HANDLE = re.compile(r"(?<![\w.@])@[A-Za-z0-9_]{2,30}\b")
+NUMBER = re.compile(
+    r"(?<![\w<_])[$€£]?\d(?:[\d.,:/]*\d)?(?:%|[kKmMxX]\b|\s?(?:am|pm|a\.m\.|p\.m\.|hs|h)\b)?(?![\w>])", re.I
+)
+PROPER = re.compile(r"\b[A-ZÁÉÍÓÚÑ][\wáéíóúñü&'-]*(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñü&'-]*)*")
+CTA = re.compile(
+    r"\b(call|chat|meet|meeting|demo|book|schedule|calendar|slot|time|available|free|interested|reply|"
+    r"let me know|thoughts|open to|worth|sign|send|share|intro|llamada|reuni[oó]n|charla|agendar|"
+    r"agenda|demo|disponible|te parece|avisame|avísame|interesa|coordinamos|hablamos)\b",
+    re.I,
+)
+DATE_WORDS = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may
+june july august september october november december lunes martes miercoles miércoles jueves viernes sabado
+sábado domingo""".split())
+FACT_STOP = COMMON - DATE_WORDS
+EXTRA_STOP = {"dear", "best", "regards", "thanks", "cheers", "hi", "hey", "hello", "hola", "saludos",
+              "gracias", "abrazo", "un", "una", "el", "la", "los", "las", "de", "por", "para", "si", "no",
+              "pd", "ps", "p.s", "re", "fwd", "would", "could", "should", "just", "quick", "also", "happy",
+              "great", "looking", "let", "please", "sorry", "sure", "here", "there", "what", "when", "how",
+              "why", "who", "where", "do", "does", "did", "have", "has", "had", "can", "are", "is", "it's",
+              "im", "i'm", "we're", "you're", "that's"}
+
+
+@dataclass
+class FactCheck:
+    ok: bool
+    missing: list[str] = field(default_factory=list)
+    added: list[str] = field(default_factory=list)
+    ask_ok: bool = True
+
+    def to_dict(self) -> dict:
+        return {"ok": self.ok, "missing": self.missing, "added": self.added, "ask_ok": self.ask_ok}
+
+
+def norm_number(s: str) -> str:
+    s = s.strip().rstrip(".,:/").lower()
+    s = re.sub(r"\s?(am|pm|a\.m\.|p\.m\.|hs|h)$", "", s)  # 4pm == 4 pm == 4
+    s = re.sub(r"[$€£%]", "", s)
+    # 1,000 / 1.000 / 1 000 as thousands -> 1000 ; keep decimals like 2.5
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", s):
+        s = re.sub(r"[.,]", "", s)
+    return s.replace(",", ".")
+
+
+def numbers(text: str) -> set[str]:
+    text = URL.sub(" ", EMAIL.sub(" ", PLACEHOLDER.sub(" ", text)))
+    return {norm_number(m.group(0)) for m in NUMBER.finditer(text) if re.search(r"\d", m.group(0))}
+
+
+def proper_nouns(text: str) -> set[str]:
+    """Capitalized words that are not just sentence starts or common words."""
+    clean = URL.sub(" ", EMAIL.sub(" ", PLACEHOLDER.sub(" ", text)))
+    out = set()
+    for m in PROPER.finditer(clean):
+        start = m.start()
+        prefix = clean[:start].rstrip()
+        sentence_start = not prefix or prefix[-1] in ".!?\n:¡¿" or clean[max(0, start - 1)] == "\n"
+        for w in m.group(0).split():
+            wl = w.lower().strip("'")
+            if wl in FACT_STOP or wl in EXTRA_STOP or len(w) < 2:
+                continue
+            if sentence_start and w == m.group(0).split()[0] and len(m.group(0).split()) == 1:
+                # a lone capitalized word starting a sentence is usually not a name; keep it only if
+                # it appears capitalized mid-sentence elsewhere
+                if not re.search(r"[^.!?\n]\s" + re.escape(w) + r"\b", clean):
+                    continue
+            out.add(w.strip("'"))
+    return out
+
+
+def facts(draft: str) -> dict[str, set[str]]:
+    return {
+        "placeholders": {m.group(0) for m in PLACEHOLDER.finditer(draft)},
+        "urls": {u.rstrip(".,;:!?)") for u in URL.findall(draft)},
+        "emails": set(EMAIL.findall(draft)),
+        "handles": set(HANDLE.findall(draft)),
+        "numbers": numbers(draft),
+        "names": proper_nouns(draft),
+    }
+
+
+def has_ask(text: str) -> bool:
+    return "?" in text or bool(CTA.search(text))
+
+
+def ask_kept(draft: str, output: str) -> bool:
+    """The ask survives: a question stays a question, and a CTA keeps one of its CTA words."""
+    if "?" in draft:
+        return "?" in output
+    asks = {m.group(0).lower() for m in CTA.finditer(draft)}
+    return not asks or any(a in output.lower() for a in asks)
+
+
+def check(draft: str, output: str) -> FactCheck:
+    f = facts(draft)
+    out_l = output.lower()
+    missing = []
+    for kind in ("placeholders", "urls", "emails", "handles"):
+        for v in sorted(f[kind]):
+            if v.lower() not in out_l:
+                missing.append(v)
+    out_nums = numbers(output)
+    missing += sorted(n for n in f["numbers"] if n not in out_nums)
+    for name in sorted(f["names"]):
+        if not re.search(r"(?<!\w)" + re.escape(name.lower()) + r"(?!\w)", out_l):
+            missing.append(name)
+    added = sorted(n for n in out_nums if n not in f["numbers"])
+    added += sorted(u.rstrip(".,;:!?)") for u in URL.findall(output) if u.rstrip(".,;:!?)").lower() not in draft.lower())
+    added += sorted(e for e in EMAIL.findall(output) if e.lower() not in draft.lower())
+    added += sorted(p for p in {m.group(0) for m in PLACEHOLDER.finditer(output)} if p not in draft)
+    ask_ok = ask_kept(draft, output)
+    return FactCheck(ok=not missing and not added and ask_ok, missing=missing, added=added, ask_ok=ask_ok)
+
+
+# ---- masking for humanize: formats the model saw as placeholders in training ----------------
+MASKS = [("EMAIL", EMAIL), ("URL", URL), ("HANDLE", HANDLE)]
+
+
+def mask(draft: str) -> tuple[str, dict[str, str]]:
+    """Replace emails/URLs/handles with placeholders so the model can't mangle them."""
+    mapping: dict[str, str] = {}
+    counters: dict[str, int] = {}
+    text = draft
+    used = {m.group(0) for m in PLACEHOLDER.finditer(draft)}
+    for typ, rx in MASKS:
+        def repl(m: re.Match, typ=typ) -> str:
+            v = m.group(0)
+            trail = ""
+            while v and v[-1] in ".,;:!?)":
+                trail = v[-1] + trail
+                v = v[:-1]
+            for ph, val in mapping.items():
+                if val == v:
+                    return ph + trail
+            n = counters.get(typ, 50)  # high numbers avoid clashing with dataset placeholders
+            while f"<{typ}_{n + 1}>" in used:
+                n += 1
+            counters[typ] = n + 1
+            ph = f"<{typ}_{n + 1}>"
+            mapping[ph] = v
+            return ph + trail
+        text = rx.sub(repl, text)
+    return text, mapping
+
+
+def unmask(text: str, mapping: dict[str, str]) -> str:
+    for ph, v in mapping.items():
+        text = text.replace(ph, v)
+    return text
