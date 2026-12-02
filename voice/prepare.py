@@ -80,6 +80,12 @@ def prepare(
     config.ensure_dirs()
     P = _paths()
     user = _identity(user_name, user_emails, company, keep)
+    # extra_redact terms persist, so later runs (and newly added raw files) keep applying them
+    st = config.load_state()
+    all_extra = sorted(set(st.get("user", {}).get("extra_redact", [])) | set(extra_redact or []))
+    if extra_redact:
+        st.setdefault("user", {})["extra_redact"] = all_extra
+        config.save_state(st)
     user_ids = [x for x in [user.get("name"), *user.get("emails", []), *user.get("keep", [])] if x]
     keep_terms = [x for x in [user.get("name"), user.get("company"), *user.get("keep", [])] if x]
     keep_domains = sorted({e.split("@", 1)[1] for e in user.get("emails", []) if "@" in e
@@ -95,7 +101,10 @@ def prepare(
             if n and "@" not in n and n.lower() not in user_tokens and not re.fullmatch(r"[UW][A-Z0-9]{6,}.*", n):
                 known.add(re.sub(r"^[UW][A-Z0-9]{6,}\s+", "", n))
 
-    deid = Deidentifier(keep=keep_terms, known_names=sorted(known), extra_redact=extra_redact,
+    # Words the corpus uses in lowercase are ordinary words, even if someone is named after one.
+    lower_counts: Counter = Counter(w for m in msgs for w in re.findall(r"(?<![\w@])[a-záéíóúñü]{3,}\b", m.text))
+    common_words = {w for w, c in lower_counts.items() if c >= 3}
+    deid = Deidentifier(common_words=common_words, keep=keep_terms, known_names=sorted(known), extra_redact=all_extra,
                         keep_domains=keep_domains, use_ner=use_ner, state=_load_deid(P["deid"]))
 
     existing = config.read_jsonl(P["messages"])
@@ -111,10 +120,12 @@ def prepare(
             if row["id"] in pairs:
                 pairs[row["id"]]["ai"] = deid.redact_extra(pairs[row["id"]]["ai"])
 
+    # 1) cheap filters on raw text, 2) cap to the most recent/outbound, 3) de-identify only what's kept.
     seen = {_norm_key(r["text"]) for r in existing}
-    new_rows = []
-    turns = group_turns(msgs)
-    for t in turns:
+    raw_seen: set[str] = set()
+    existing_ids = {r["id"] for r in existing}
+    candidates = []
+    for t in group_turns(msgs):
         parts = [p.strip() for p in t.parts if p.strip()]
         text = "\n".join(parts)
         if len(re.findall(r"\w+", text)) < MIN_WORDS:
@@ -127,23 +138,36 @@ def prepare(
         if cat:
             counts[f"dropped_sensitive_{cat}"] += 1
             continue
-        red_parts = [deid.redact(p) for p in parts]
+        key = _norm_key(text)
+        if _id(t) in existing_ids:
+            continue  # already in the dataset from an earlier run
+        if key in raw_seen:
+            counts["dropped_duplicate"] += 1
+            continue
+        raw_seen.add(key)
+        candidates.append({"id": _id(t), "source": t.source, "channel": t.channel, "ts": t.ts,
+                           "parts": parts, "context": t.context, "_new": True})
+    # Existing rows stay; new candidates (recent/outbound first) fill up to the cap. De-identify one
+    # at a time so duplicates found after redaction don't leave the dataset short.
+    rows = existing[:max_messages]
+    ranked = _rank(candidates)
+    taken = 0
+    for r in ranked:
+        if len(rows) >= max_messages:
+            break
+        r.pop("_new", None)
+        red_parts = [deid.redact(p) for p in r["parts"]]
         red_text = "\n".join(red_parts)
         key = _norm_key(red_text)
+        taken += 1
         if key in seen:
             counts["dropped_duplicate"] += 1
             continue
         seen.add(key)
-        mid = _id(t)
-        new_rows.append({
-            "id": mid, "source": t.source, "channel": t.channel, "ts": t.ts,
-            "parts": red_parts, "text": red_text,
-            "context": [deid.redact(c)[:500] for c in t.context][-3:],
-            "split": "test" if _is_test(mid, holdout) else "train",
-        })
-
-    rows = _cap(existing + new_rows, max_messages)
-    counts["dropped_over_cap"] += len(existing) + len(new_rows) - len(rows)
+        rows.append({**r, "parts": red_parts, "text": red_text,
+                     "context": [deid.redact(c)[:500] for c in r["context"]][-3:],
+                     "split": "test" if _is_test(r["id"], holdout) else "train"})
+    counts["dropped_over_cap"] += len(candidates) - taken
     _ensure_test(rows)
     config.write_jsonl(P["messages"], rows)
     P["deid"].write_text(json.dumps(deid.state()))
@@ -182,15 +206,17 @@ def _load_deid(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def _cap(rows: list[dict], max_messages: int) -> list[dict]:
-    """Favor recent and outbound messages; notes/posts take at most 25% of the cap."""
-    if len(rows) <= max_messages:
-        return rows
-    rows = sorted(rows, key=lambda r: -(r.get("ts") or 0))
-    soft = [r for r in rows if r["channel"] in ("notes", "linkedin_post", "x")]
-    hard = [r for r in rows if r not in soft]
-    keep_soft = soft[: max(0, min(len(soft), max_messages // 4, max_messages - len(hard)))]
-    return (hard[: max_messages - len(keep_soft)] + keep_soft)
+def _rank(rows: list[dict]) -> list[dict]:
+    """Most recent first; notes/posts (less outbound) take at most 1 in 4 slots until outbound runs out."""
+    out, deferred, soft_n = [], [], 0
+    for r in sorted(rows, key=lambda r: -(r.get("ts") or 0)):
+        soft = r["channel"] in ("notes", "linkedin_post", "x")
+        if soft and (soft_n + 1) * 4 > len(out) + 1:
+            deferred.append(r)
+            continue
+        out.append(r)
+        soft_n += soft
+    return out + deferred
 
 
 def _ensure_test(rows: list[dict]) -> None:

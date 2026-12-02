@@ -95,3 +95,10 @@ def test_setup_unsupported_machine(voice_home, monkeypatch):
     monkeypatch.setattr(setup_tool.hardware, "detect", hardware.detect)
     res = tools.voice_setup(install=False, register_mcp=False)
     assert not res["ok"] and "no GPU" in res["error"]
+
+
+def test_rerun_with_raw_kept_is_stable_and_extra_terms_persist(voice_home):
+    a = tools.voice_prepare(user_name="Sam Rivera", keep_raw=True, extra_redact=["pricing sheet"])
+    b = tools.voice_prepare(keep_raw=True)
+    assert b["stats"]["messages"] == a["stats"]["messages"]
+    assert "pricing sheet" not in json.dumps(read_jsonl(voice_home / "dataset" / "messages.jsonl"))

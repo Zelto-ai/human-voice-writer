@@ -145,6 +145,7 @@ class Deidentifier:
         keep_domains: list[str] | None = None,
         use_ner: bool = True,
         state: dict | None = None,
+        common_words: set[str] | None = None,
     ) -> None:
         self.keep_phrases = [k for k in (keep or []) if k and k.strip()]
         self.keep_tokens = {_norm(t) for k in self.keep_phrases for t in re.split(r"[\s@._-]+", k) if len(t) > 1}
@@ -155,7 +156,10 @@ class Deidentifier:
         self.stats: Counter = Counter()
         self.ner = NER() if use_ner else None
         self.extra = parse_extra(extra_redact)
+        # words seen lowercase in the corpus ("love", "rose"): names equal to them match only capitalized
+        self.common = COMMON | {w.lower() for w in (common_words or set())}
         self.names: list[str] = []
+        self._names_rx: list[re.Pattern] = []
         self.set_known_names(known_names or [])
 
     # ---- state -------------------------------------------------------------
@@ -207,6 +211,26 @@ class Deidentifier:
             clean.add(n)
         # longest first so "Ana Pérez" wins over "Ana"
         self.names = sorted(clean, key=len, reverse=True)
+        # One compiled alternation per case mode: thousands of names cost one pass, not one regex each.
+        ci, cs = set(), set()
+        for name in self.names:
+            toks = name.split()
+            (cs if any(_norm(t) in self.common for t in toks) else ci).add(name)
+            for tok in toks:
+                if len(tok) > 2 and _norm(tok) not in COMMON and not self.is_kept(tok):
+                    (cs if _norm(tok) in self.common else ci).add(tok)
+
+        def build(terms: set[str], flags: int) -> re.Pattern | None:
+            if not terms:
+                return None
+            alt = "|".join(re.escape(x) for x in sorted(terms, key=len, reverse=True))
+            return re.compile(r"(?<![\w<])(?:" + alt + r")(?![\w>])", flags)
+
+        self._names_rx = [rx for rx in (build(ci, re.I), build(cs, 0)) if rx]
+
+    def _name_repl(self, m: re.Match) -> str:
+        v = m.group(0)
+        return v if self.is_kept(v) else self._person(v)
 
     # ---- redaction ---------------------------------------------------------
     def _sub(self, rx: re.Pattern, typ: str, text: str, check=None) -> str:
@@ -226,6 +250,15 @@ class Deidentifier:
             return text
         ph = self._person(name) if typ == "PERSON" else self.placeholder(typ, name)
         return rx.sub(ph, text)
+
+    def _ner_false_positive(self, ent: str) -> bool:
+        """Small NER models tag acronyms ("AI", "SF") and capitalized ordinary words ("Loved", "Monday")."""
+        toks = [_norm(t) for t in re.findall(r"[\wÀ-ÿ'-]+", ent)]
+        if not toks:
+            return True
+        if len(ent) <= 4 and ent.isupper():
+            return True
+        return all(t in self.common for t in toks)
 
     def redact_extra(self, text: str) -> str:
         """Apply only extra_redact terms (used on an already de-identified dataset)."""
@@ -257,11 +290,8 @@ class Deidentifier:
 
         for term, typ in self.extra:
             t = self._redact_name(t, term, typ)
-        for name in self.names:
-            t = self._redact_name(t, name, "PERSON")
-            for tok in name.split():
-                if len(tok) > 2 and _norm(tok) not in COMMON and not self.is_kept(tok):
-                    t = self._redact_name(t, tok, "PERSON")
+        for rx in self._names_rx:
+            t = rx.sub(self._name_repl, t)
 
         for m in list(GREETING.finditer(t)):
             name = m.group(1)
@@ -271,7 +301,7 @@ class Deidentifier:
 
         if self.ner and self.ner.available:
             for ent, typ in self.ner.entities(t):
-                if ent and not self.is_kept(ent) and _norm(ent) not in COMMON:
+                if ent and not self.is_kept(ent) and not self._ner_false_positive(ent):
                     t = self._redact_name(t, ent, typ)
         return t
 

@@ -80,3 +80,16 @@ def test_sensitive_messages_detected():
 def test_leak_candidates_surface_capitalized_leftovers():
     leaks = leak_candidates(["I talked to <PERSON_1> and then Bartholomew joined", "ok"], keep=["Sam"])
     assert any(l["term"] == "Bartholomew" for l in leaks)
+
+
+def test_corpus_common_words_only_match_capitalized():
+    d = D(known_names=["Love Jensen", "Juan Pérez"], common_words={"love"})
+    out = d.redact("I'd love to chat. Love said yes, and juan too")
+    assert out.startswith("I'd love to chat.")
+    assert "Love said" not in out and "juan" not in out
+
+
+def test_ner_false_positive_filter():
+    d = D(common_words={"loved", "voice"})
+    assert d._ner_false_positive("AI") and d._ner_false_positive("Loved") and d._ner_false_positive("Monday")
+    assert not d._ner_false_positive("Martina Rossi")
