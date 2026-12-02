@@ -81,16 +81,21 @@ Picked from the hardware by default; see [`models.yaml`](models.yaml) for the fu
 
 ## Status of v0
 
-**Verified on this repo's dev machine (Apple M5 Pro, 64 GB, macOS):**
+**Verified end to end on a real user's data (Apple M5 Pro, 64 GB, macOS, Dec 2026):**
 
-- All importers, de-identification, fact lock and model selection, covered by tests with synthetic fixtures (`uv run pytest`).
-- The full pipeline with real MLX training: `voice prepare` → `add-pairs` → `train` → `eval` → `humanize` on a synthetic WhatsApp dataset. `tiny` trained in ~10 s and `small` (Qwen3-1.7B) in ~1 min for ~120 short messages. On that synthetic set the `small` fine-tune scored 0.995 style similarity against 0.30 for the base-model + style-prompt baseline.
-- The MCP stdio server lists and serves all 7 tools.
+- Source: a LinkedIn data export (16.5k messages, ~10.5k by the user, English + Spanish). `voice prepare` ran in ~3 s: 1,200 messages kept, 4,150 template duplicates and 145 sensitive messages dropped. The agent's de-identification check took 4 `--extra-redact` rounds (prospect companies, nicknames, a job title + employer).
+- 741 AI-style pairs written by the agent (5 parallel subagents, ~2 min).
+- `medium` (Qwen3-4B) LoRA: 5–8 min per training run. The auto-fix loop took 3 epochs → 5 epochs.
+- Final eval on 40 held-out messages: a fresh blind "is it me?" judge was right **50%** of the time (chance). The model beat an uncontaminated big-model + style-prompt baseline, voice score 0.877 vs 0.869 (narrow). AI-detector score fell from 0.18 (AI drafts) to 0.10 (real messages: 0.08). Fact lock: 92.5% of drafts passed on the first try, and every name, number and link was kept.
+- Humanize works from the CLI and from Claude Code over MCP, offline after setup (base weights load from the local cache).
+- Weak spot: Spanish output is in the user's voice but sometimes ungrammatical (Spanish was ~16% of the data). More Spanish data or a bigger model should help.
+
+Unit tests with synthetic fixtures cover importers, de-identification, fact lock and model selection (`.venv/bin/python -m pytest`).
 
 **Not verified / stubbed:**
 
 - **NVIDIA training and inference** (`voice/train_cuda.py`, `CudaBackend`) are written against the documented Unsloth/TRL/PEFT APIs but have not run on an NVIDIA GPU yet.
-- **Quality on real data** has not been measured. A narrow synthetic dataset makes the model overfit to one template; on drafts unlike its training data it produced garbage, which the fact lock caught every time (it returned the original draft). Real numbers come from the end-to-end test on real data (SPEC §9).
+- **Quality** has been measured on one user's real data only (above).
 - **`medium-alt` (Inkling-2-Mini)** is in the catalog without a Hugging Face repo id, so it is skipped until someone fills it in.
 - **AI detector:** the default is a transparent local heuristic (AI-tell phrases, em dashes, sentence uniformity). Set `detector.hf` in `models.yaml` to plug in a local classifier (needs `transformers`).
 - **Serving:** humanize runs the LoRA adapter directly with MLX or PEFT. Merging and exporting to GGUF for Ollama/llama.cpp is not in v0.

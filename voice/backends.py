@@ -25,7 +25,18 @@ def _clean(text: str) -> str:
 class MLXBackend:
     def __init__(self, repo: str, adapter_path: str | None = None) -> None:
         from mlx_lm import load
-        self.model, self.tok = load(repo, adapter_path=adapter_path)
+        # Offline first: after setup the base weights are cached, so humanize never needs the network.
+        prev = os.environ.get("HF_HUB_OFFLINE")
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+        try:
+            self.model, self.tok = load(repo, adapter_path=adapter_path)
+        except Exception:
+            if prev is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev
+            self.model, self.tok = load(repo, adapter_path=adapter_path)  # not cached yet: download once
 
     def _prompt(self, messages: list[dict]) -> str:
         try:

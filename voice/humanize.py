@@ -38,6 +38,8 @@ def rewrite(backend: Backend, build: Callable[[str], list[dict]], draft: str, n:
         raw = backend.generate(build(masked), temperature=TEMPS[i % len(TEMPS)], max_tokens=max_tokens)
         out = unmask(raw, mapping).strip()
         fc = check(draft, out.replace(SPLIT, "\n"))
+        if fc.ok and any(g["text"] == out for g in good):
+            continue  # identical variant: sample again instead of returning duplicates
         (good if fc.ok else bad).append({"text": out, "fact_lock": fc.to_dict()})
         if len(good) >= n:
             break
