@@ -18,7 +18,7 @@ cuda = ["unsloth", "trl", "peft", "transformers", "datasets", "torch"]
 # Local AI-text detector for voice_eval (two small classifiers, run locally)
 detector = ["torch>=2.3", "transformers>=4.48"]
 # Local NER for de-identification (plus: python -m spacy download xx_ent_wiki_sm)
-ner = ["spacy>=3.7"]
+ner = ["spacy>=3.7", "wordfreq>=3.0"]
 dev = ["pytest>=8"]
 
 [project.scripts]

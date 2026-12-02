@@ -14,10 +14,10 @@ def voice_setup(install: bool = True, register_mcp: bool = True, clients: list[s
 
 def voice_prepare(user_name: str | None = None, user_emails: list[str] | None = None, company: str | None = None,
                   keep: list[str] | None = None, extra_redact: list[str] | None = None, keep_raw: bool = False,
-                  max_messages: int = 2000) -> dict[str, Any]:
+                  max_messages: int = 2000, pairs_target: int = 600) -> dict[str, Any]:
     from .prepare import prepare
     return prepare(user_name=user_name, user_emails=user_emails, company=company, keep=keep,
-                   extra_redact=extra_redact, keep_raw=keep_raw, max_messages=max_messages)
+                   extra_redact=extra_redact, keep_raw=keep_raw, max_messages=max_messages, pairs_target=pairs_target)
 
 
 def voice_add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None) -> dict[str, Any]:

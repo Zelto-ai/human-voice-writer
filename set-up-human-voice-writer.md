@@ -94,6 +94,8 @@ Collect from the sources in the confirmed plan. **Write records:** One JSON obje
 - **Include the other side** of each conversation with `"is_me": false`. It becomes context and is never trained on.
 - **Leave out non-messages:** system lines ("image omitted", "message deleted", missed calls, joins), reactions, bot or automated messages, auto-replies, newsletters, calendar invites, and text the user only forwarded or pasted.
 - **Leave out AI-written text.** Notes or docs an agent drafted, or messages written with an AI assistant, teach the exact tone you're removing. When unsure, leave it out.
+- **Leave out chats that aren't the user talking to people:** conversations with AI assistants (the user's prompts to an agent over iMessage or WhatsApp are not how they write to people), business bots (iMessage `urn:biz:` handles), and chats between the user's own numbers or accounts (bot tests). Check the biggest threads: one AI-assistant chat can outnumber all the real ones.
+- **Drop bridge artefacts:** media placeholders (`[image]`, `[voice note 0:05]`), "cannot display this message" notices, test pings, and messages that are only a link.
 - **Don't redact anything yourself.** The tool de-identifies consistently, and you check its output in Step 3.
 - **Write files with a script.** Never paste message contents into the chat.
 
@@ -101,8 +103,9 @@ Collect from the sources in the confirmed plan. **Write records:** One JSON obje
 
 - **Email:** the email connector's sent folder (`in:sent newer_than:1y`), or an `.mbox` export (e.g. Google Takeout) on disk. "Me" is the sender address.
 - **LinkedIn:** a data export in `~/Downloads` (`messages.csv` has `FROM`/`TO`/`DATE`/`CONTENT`/`CONVERSATION ID`; `Shares.csv` has posts), or the messaging page in a browser tool. "Me" is the user's own name in `FROM`.
-- **WhatsApp:** chat exports (`.txt`, iOS or Android, any locale), or the desktop app's local database. On macOS it's usually `ChatStorage.sqlite` under `~/Library/Group Containers/*WhatsApp*`, where the `ZISFROMME` column marks "me"; copy it and read the copy, never the original. It may need Full Disk Access, the one OS prompt you may surface.
-- **Slack, Teams, Discord, SMS and other chats:** the connector, or an export. "Me" is the user's id.
+- **WhatsApp:** a unified-inbox connector or its local store if the user has one, chat exports (`.txt`, iOS or Android, any locale), or the desktop app's local database. On macOS it's usually `ChatStorage.sqlite` under `~/Library/Group Containers/*WhatsApp*`, where the `ZISFROMME` column marks "me"; copy it and read the copy, never the original. It may need Full Disk Access, the one OS prompt you may surface.
+- **iMessage / SMS (macOS):** `~/Library/Messages/chat.db` (copy it with `-wal`/`-shm`, read the copy). Tables `message` (`text`, `is_from_me`, `date` in ns since 2001-01-01, `associated_message_type` ≠ 0 are reactions), `handle`, `chat_message_join`, `chat_handle_join`. On recent macOS most text lives only in `attributedBody` (an NSAttributedString blob; the string follows the `NSString` marker). Contact names for de-identification come from a copy of `~/Library/Application Support/AddressBook/Sources/*/AddressBook-v22.abcddb`. Needs Full Disk Access.
+- **Slack, Teams, Discord and other chats:** the connector, or an export. "Me" is the user's id.
 - **X:** an archive (`tweets.js`, DMs) or a browser tool.
 - **Notes:** folders the user writes in themselves (e.g. an Obsidian vault), but see the AI-written rule above.
 

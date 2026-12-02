@@ -82,14 +82,35 @@ def test_leak_candidates_surface_capitalized_leftovers():
     assert any(l["term"] == "Bartholomew" for l in leaks)
 
 
-def test_corpus_common_words_only_match_capitalized():
-    d = D(known_names=["Love Jensen", "Juan Pérez"], common_words={"love"})
-    out = d.redact("I'd love to chat. Love said yes, and juan too")
-    assert out.startswith("I'd love to chat.")
-    assert "Love said" not in out and "juan" not in out
+def test_names_that_are_everyday_words():
+    d = D(known_names=["Love Jensen", "Juan Pérez", "Lo", "Mar", "Tatiana Teles- Networking para tímidos"],
+          common_words={"love", "lo", "mar", "para"})
+    out = d.redact("I'd love to chat, Love Jensen said yes, and juan too. lo hacemos para el mar")
+    assert out.startswith("I'd love to chat, <PERSON_")
+    assert "juan" not in out and "Jensen" not in out
+    assert out.endswith("lo hacemos para el mar")  # 'Lo', 'Mar' contacts and the title's 'para' never match words
 
 
 def test_ner_false_positive_filter():
     d = D(common_words={"loved", "voice"})
     assert d._ner_false_positive("AI") and d._ner_false_positive("Loved") and d._ner_false_positive("Monday")
     assert d._ner_false_positive("AI QA") and not d._ner_false_positive("Martina Rossi")
+
+
+def test_everyday_words_need_language_frequency():
+    from voice.prepare import everyday_words
+    got = everyday_words({"para", "lo", "love", "tony", "shawn", "juan"})
+    assert {"para", "lo", "love"} <= got and not ({"tony", "shawn", "juan"} & got)
+
+
+def test_only_first_names_and_rare_words_match_alone():
+    d = D(known_names=["Kenson Origami Agents", "FM Media Works", "Julian Fainzaig", "San", "Francisco Pollio"])
+    out = d.redact("our agents works great in San Francisco and Uruguay. Julian said hi, cc Fainzaig and Kenson")
+    assert "agents works great in San Francisco and Uruguay" in out  # words and places untouched
+    assert "Julian" not in out and "Fainzaig" not in out and "Kenson" not in out
+
+
+def test_own_name_kept_with_or_without_accent():
+    d = D(keep=["Agustin Suarez"], known_names=["Agustín Suárez", "Pedro Díaz"])
+    out = d.redact("soy Agustín, hablé con Pedro")
+    assert "Agustín" in out and "Pedro" not in out

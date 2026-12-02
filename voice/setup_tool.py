@@ -45,6 +45,9 @@ def install_deps(backend: str | None, ner: bool = True, detector: bool = True) -
             from .detector import prefetch
             res["detector_models"] = prefetch()
     if ner:
+        if not importlib.util.find_spec("wordfreq"):
+            ok, _ = _pip("wordfreq>=3.0")
+            res["wordfreq"] = "installed" if ok else "unavailable (name detection falls back to corpus frequency)"
         if not importlib.util.find_spec("spacy"):
             ok, log = _pip("spacy>=3.7")
             res["spacy"] = "installed" if ok else f"failed (de-id falls back to regex + names): {log}"

@@ -44,7 +44,7 @@ mark will bill bob grace hope joy faith rose may june april august summer frank 
 ok okay yes no hi hey hello thanks thank team all you me we us our your my he she they them this that
 monday tuesday wednesday thursday friday saturday sunday january february march july september
 october november december today tomorrow
-sol luz paz mar flor rosa pilar angeles dolores cruz luna
+sol luz paz mar flor rosa pilar angeles dolores cruz luna dale caro che bo pa van cal san angel ideas instinct
 lunes martes miercoles miércoles jueves viernes sabado sábado domingo hoy mañana hola gracias
 """.split())
 
@@ -81,7 +81,17 @@ def _phone_ok(v: str) -> bool:
 
 
 def _norm(s: str) -> str:
+    import unicodedata
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", s).strip().lower()
+
+
+# Places people mention all the time; never turned into names (contacts called "San" or "Francisco" exist).
+PLACES = re.compile(
+    r"\b(San Francisco|Silicon Valley|Bay Area|New York|Nueva York|Los Angeles|Las Vegas|Buenos Aires|Montevideo|"
+    r"Punta del Este|Uruguay|Argentina|Chile|Brasil|Brazil|M[eé]xico|Colombia|Per[uú]|Espa[nñ]a|Spain|Miami|London|"
+    r"Londres|Madrid|Barcelona|Lisboa|Lisbon|Paris|Berl[ií]n|Austin|Seattle|Boston|Toronto|LATAM|Latam|SF|NYC)\b"
+)
 
 
 def parse_extra(terms: list[str] | None) -> list[tuple[str, str]]:
@@ -97,6 +107,16 @@ def parse_extra(terms: list[str] | None) -> list[tuple[str, str]]:
         else:
             out.append((t, "PERSON"))
     return out
+
+
+def _rare(word: str) -> bool:
+    """True for words that are rare in English and Spanish (surnames, not vocabulary)."""
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:
+        return True  # without word frequencies, keep matching surnames as before
+    w = word.lower()
+    return max(zipf_frequency(w, "en"), zipf_frequency(w, "es")) < 3.0
 
 
 class NER:
@@ -204,7 +224,7 @@ class Deidentifier:
         clean = set()
         for n in names:
             n = re.sub(r"<[^>]*>|\(.*?\)|[\"']", "", str(n)).strip()
-            if "@" in n or not n or len(n) < 2 or self.is_kept(n):
+            if "@" in n or not n or len(n) < 3 or self.is_kept(n):
                 continue
             if not re.search(r"[A-Za-zÀ-ÿ]", n) or re.search(r"\d{3,}", n):
                 continue
@@ -215,10 +235,17 @@ class Deidentifier:
         ci, cs = set(), set()
         for name in self.names:
             toks = name.split()
+            if len(toks) == 1 and _norm(name) in self.common:
+                continue  # a contact saved as an everyday word ("Lo", "Mar") would match that word everywhere
             (cs if any(_norm(t) in self.common for t in toks) else ci).add(name)
-            for tok in toks:
-                if len(tok) > 2 and _norm(tok) not in COMMON and not self.is_kept(tok):
-                    (cs if _norm(tok) in self.common else ci).add(tok)
+            for i, tok in enumerate(toks):
+                # On its own, only a first name, or a rare word (a surname like "Fainzaig"), matches. Later words of
+                # business and group names ("Origami Agents", "Media Works", "Aje Uruguay") only match in the full
+                # name, and everyday words ("para", "Will") never match alone.
+                if len(tok) <= 2 or _norm(tok) in COMMON or _norm(tok) in self.common or self.is_kept(tok):
+                    continue
+                if i == 0 or _rare(tok):
+                    ci.add(tok)
 
         def build(terms: set[str], flags: int) -> re.Pattern | None:
             if not terms:
@@ -226,7 +253,8 @@ class Deidentifier:
             alt = "|".join(re.escape(x) for x in sorted(terms, key=len, reverse=True))
             return re.compile(r"(?<![\w<])(?:" + alt + r")(?![\w>])", flags)
 
-        self._names_rx = [rx for rx in (build(ci, re.I), build(cs, 0)) if rx]
+        # exact full names first, so "Love Jensen" wins over its part "Jensen"
+        self._names_rx = [rx for rx in (build(cs, 0), build(ci, re.I)) if rx]
 
     def _name_repl(self, m: re.Match) -> str:
         v = m.group(0)
@@ -291,6 +319,13 @@ class Deidentifier:
 
         for term, typ in self.extra:
             t = self._redact_name(t, term, typ)
+        places: list[str] = []
+
+        def hide(m: re.Match) -> str:
+            places.append(m.group(0))
+            return f"\x00{len(places) - 1}\x00"
+
+        t = PLACES.sub(hide, t)
         for rx in self._names_rx:
             t = rx.sub(self._name_repl, t)
 
@@ -304,7 +339,7 @@ class Deidentifier:
             for ent, typ in self.ner.entities(t):
                 if ent and not self.is_kept(ent) and not self._ner_false_positive(ent):
                     t = self._redact_name(t, ent, typ)
-        return t
+        return re.sub(r"\x00(\d+)\x00", lambda m: places[int(m.group(1))], t)
 
 
 CAP_WORD = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-ZÁÉÍÓÚÑ][a-záéíóúñü]{2,}\b", re.M)

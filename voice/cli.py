@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--extra-redact", action="append", help="term to redact; 'Term=COMPANY' sets the type")
     p.add_argument("--keep-raw", action="store_true")
     p.add_argument("--max-messages", type=int, default=2000)
+    p.add_argument("--pairs-target", type=int, default=600, help="how many training messages get AI-style pairs")
 
     a = sub.add_parser("add-pairs", help="save AI-style versions from a JSON/JSONL file of {id, ai}")
     a.add_argument("path")
@@ -88,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
                                  model=args.model, scan=not args.no_scan))
     elif args.cmd == "prepare":
         _print(tools.voice_prepare(args.user_name, args.user_emails, args.company, args.keep, args.extra_redact,
-                                   args.keep_raw, args.max_messages))
+                                   args.keep_raw, args.max_messages, args.pairs_target))
     elif args.cmd == "add-pairs":
         _print(tools.voice_add_pairs(path=args.path))
     elif args.cmd == "train":

@@ -77,6 +77,7 @@ def prepare(
     holdout: float = 0.12,
     drop_categories: list[str] | None = None,
     use_ner: bool = True,
+    pairs_target: int = DEFAULT_TRAIN_PAIRS,
 ) -> dict[str, Any]:
     config.ensure_dirs()
     P = _paths()
@@ -103,8 +104,8 @@ def prepare(
                 known.add(re.sub(r"^[UW][A-Z0-9]{6,}\s+", "", n))
 
     # Words the corpus uses in lowercase are ordinary words, even if someone is named after one.
-    lower_counts: Counter = Counter(w for m in msgs for w in re.findall(r"(?<![\w@])[a-záéíóúñü]{3,}\b", m.text))
-    common_words = {w for w, c in lower_counts.items() if c >= 3}
+    lower_counts: Counter = Counter(w for m in msgs for w in re.findall(r"(?<![\w@])[a-záéíóúñü]{2,}\b", m.text))
+    common_words = everyday_words({w for w, c in lower_counts.items() if c >= 3})
     deid = Deidentifier(common_words=common_words, keep=keep_terms, known_names=sorted(known), extra_redact=all_extra,
                         keep_domains=keep_domains, use_ner=use_ner, state=_load_deid(P["deid"]))
 
@@ -184,7 +185,10 @@ def prepare(
             except OSError:
                 pass
 
-    todo = _todo(rows, pairs)
+    st = config.load_state()
+    st["pairs_target"] = pairs_target
+    config.save_state(st)
+    todo = _todo(rows, pairs, pairs_target)
     config.write_jsonl(P["todo"], todo)
     stats = _stats(rows, pairs, counts, deid)
     P["stats"].write_text(json.dumps(stats, indent=2))
@@ -201,6 +205,17 @@ def prepare(
         "pairs_needed": {"count": len(todo), "todo_path": str(P["todo"]), "batch": todo[:BATCH]},
         "next": _next_hint(rows, pairs, todo),
     }
+
+
+def everyday_words(corpus_lower: set[str], threshold: float = 5.5) -> set[str]:
+    """Words that are common in the language (EN/ES word frequency) and in this corpus. Names the user happens to
+    type in lowercase a lot ("tony", "juan") stay names; "para", "lo", "love" stay words. Without the optional
+    `wordfreq` package, falls back to corpus frequency alone."""
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:
+        return corpus_lower
+    return {w for w in corpus_lower if max(zipf_frequency(w, "en"), zipf_frequency(w, "es")) >= threshold}
 
 
 def _load_deid(path: Path) -> dict:
@@ -264,7 +279,7 @@ def _hard_facts(text: str) -> set[str]:
     return f["placeholders"] | {u.lower() for u in f["urls"]} | {e.lower() for e in f["emails"]} | f["numbers"]
 
 
-def add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None, train_target: int = DEFAULT_TRAIN_PAIRS) -> dict[str, Any]:
+def add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None, train_target: int | None = None) -> dict[str, Any]:
     """Save AI-style versions. `pairs` is [{"id", "ai"}] or {id: ai}; `path` is a JSONL/JSON file of the same."""
     P = _paths()
     rows = {r["id"]: r for r in config.read_jsonl(P["messages"])}
@@ -285,6 +300,7 @@ def add_pairs(pairs: list[dict] | dict | None = None, path: str | None = None, t
     else:
         incoming = list(pairs or [])
 
+    train_target = train_target or config.load_state().get("pairs_target", DEFAULT_TRAIN_PAIRS)
     saved = {p["id"]: p for p in config.read_jsonl(P["pairs"])}
     rejected = []
     accepted = 0

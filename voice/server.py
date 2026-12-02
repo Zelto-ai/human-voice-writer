@@ -34,13 +34,13 @@ def voice_setup(install: bool = True, register_mcp: bool = True, model: str | No
 @mcp.tool()
 def voice_prepare(user_name: str | None = None, user_emails: list[str] | None = None, company: str | None = None,
                   keep: list[str] | None = None, extra_redact: list[str] | None = None,
-                  keep_raw: bool = False, max_messages: int = 2000) -> dict[str, Any]:
+                  keep_raw: bool = False, max_messages: int = 2000, pairs_target: int = 600) -> dict[str, Any]:
     """Import the canonical records the agent wrote to ~/.voice/raw/*.jsonl ({text, is_me, from, to, thread,
     channel, ts}), group chat bursts,
     de-identify (user's own name/company kept), drop sensitive messages, dedupe, hold out a test set.
     Re-run with extra_redact=["Nickname", "Acme=COMPANY"] to redact leftovers the detector missed.
     Returns stats, a sample + leak candidates to check, and the messages that need AI-style rewrites."""
-    return tools.voice_prepare(user_name, user_emails, company, keep, extra_redact, keep_raw, max_messages)
+    return tools.voice_prepare(user_name, user_emails, company, keep, extra_redact, keep_raw, max_messages, pairs_target)
 
 
 @mcp.tool()
