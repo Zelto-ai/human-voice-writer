@@ -87,3 +87,12 @@ def test_single_pair_object(voice_home):
     import json
     p.write_text(json.dumps({"id": row["id"], "ai": row["text"]}))
     assert tools.voice_add_pairs(path=str(p))["accepted"] == 1
+
+
+def test_mask_names_round_trip():
+    d = "Hello Sarah, your team at Acme Health launched an agent. At Zelto, we help. Free Tuesday?"
+    masked, mapping = mask(d)
+    assert "Sarah" not in masked and "Acme Health" not in masked and "Zelto" not in masked
+    assert "Tuesday" in masked  # dates are checked, not masked
+    assert any(k.startswith("<PERSON_") and v == "Sarah" for k, v in mapping.items())
+    assert unmask(masked, mapping) == d

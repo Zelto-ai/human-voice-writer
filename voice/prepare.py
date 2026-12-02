@@ -330,6 +330,8 @@ def build_training_files() -> dict[str, int]:
     for r in rows:
         if r["id"] not in pairs:
             continue
+        if _hard_facts(r["text"]) != _hard_facts(pairs[r["id"]]):
+            continue  # stale pair (the row was re-redacted since): never train on mismatched facts
         ex = {"id": r["id"], "messages": messages(pairs[r["id"]], r["channel"], r.get("context"), join_parts(r["parts"]))}
         (test if r["split"] == "test" else train).append(ex)
     random.Random(7).shuffle(train)

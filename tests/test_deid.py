@@ -92,4 +92,4 @@ def test_corpus_common_words_only_match_capitalized():
 def test_ner_false_positive_filter():
     d = D(common_words={"loved", "voice"})
     assert d._ner_false_positive("AI") and d._ner_false_positive("Loved") and d._ner_false_positive("Monday")
-    assert not d._ner_false_positive("Martina Rossi")
+    assert d._ner_false_positive("AI QA") and not d._ner_false_positive("Martina Rossi")

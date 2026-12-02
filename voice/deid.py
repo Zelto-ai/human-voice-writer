@@ -258,7 +258,8 @@ class Deidentifier:
             return True
         if len(ent) <= 4 and ent.isupper():
             return True
-        return all(t in self.common for t in toks)
+        # "AI QA", "Voice AI": ordinary words plus short acronyms are not a name
+        return all(t in self.common or len(t) <= 3 for t in toks)
 
     def redact_extra(self, text: str) -> str:
         """Apply only extra_redact terms (used on an already de-identified dataset)."""

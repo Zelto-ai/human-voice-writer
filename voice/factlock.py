@@ -161,8 +161,8 @@ def check(draft: str, output: str) -> FactCheck:
 MASKS = [("EMAIL", EMAIL), ("URL", URL), ("HANDLE", HANDLE)]
 
 
-def mask(draft: str) -> tuple[str, dict[str, str]]:
-    """Replace emails/URLs/handles with placeholders so the model can't mangle them."""
+def mask(draft: str, names: bool = True) -> tuple[str, dict[str, str]]:
+    """Replace emails/URLs/handles (and names) with placeholders so the model can't drop or mangle them."""
     mapping: dict[str, str] = {}
     counters: dict[str, int] = {}
     text = draft
@@ -185,7 +185,41 @@ def mask(draft: str) -> tuple[str, dict[str, str]]:
             mapping[ph] = v
             return ph + trail
         text = rx.sub(repl, text)
+    if names:
+        text = _mask_names(text, mapping, used)
     return text, mapping
+
+
+GREET_BEFORE = re.compile(r"(?i)\b(hi|hey|hello|dear|hola|thanks|thank you|gracias|querid[oa]|estimad[oa])[\s,]+$")
+
+
+def _mask_names(text: str, mapping: dict[str, str], used: set[str]) -> str:
+    """Names become <PERSON_n>/<COMPANY_n>: training enforced that placeholders always survive, so the
+    model copies them reliably, while it often drops or restyles raw names ("At Zelto, we" -> "We")."""
+    # acronyms (AI, SF, CEO) stay as text: they read like ordinary words and the fact lock still checks them
+    words = {w for w in proper_nouns(text)
+             if fold(w) not in DATE_WORDS and not w.isdigit() and not (len(w) <= 4 and w.isupper())}
+    if not words:
+        return text
+    alt = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    run = re.compile(r"(?<![\w<])(?:" + alt + r")(?:[ ](?:" + alt + r"))*(?![\w>])")
+    counters = {"PERSON": 60, "COMPANY": 60}
+
+    def repl(m: re.Match) -> str:
+        v = m.group(0)
+        for ph, val in mapping.items():
+            if val == v:
+                return ph
+        typ = "PERSON" if GREET_BEFORE.search(text[: m.start()]) else "COMPANY"
+        n = counters[typ]
+        while f"<{typ}_{n + 1}>" in used:
+            n += 1
+        counters[typ] = n + 1
+        ph = f"<{typ}_{n + 1}>"
+        mapping[ph] = v
+        return ph
+
+    return run.sub(repl, text)
 
 
 def unmask(text: str, mapping: dict[str, str]) -> str:
