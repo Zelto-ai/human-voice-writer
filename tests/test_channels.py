@@ -55,3 +55,15 @@ def test_humanize_multi_message_on_any_message_channel(voice_home):
     assert tools.voice_humanize("hey, can we move the call to 4pm?", channel="imessage")["channel"] == "whatsapp"
     post = tools.voice_humanize("Write like you talk. That's the whole tip.", channel="post")
     assert post["ok"] and post["kind"] == "post" and "messages" not in post["variants"][0]
+
+
+def test_route_picks_best_passing_model_per_channel():
+    from voice.humanize import route
+    models = [
+        {"id": "a", "eval": {"pass": True, "by_channel": {"linkedin": 0.82, "email": 0.89}}},
+        {"id": "b", "eval": {"pass": True, "by_channel": {"linkedin": 0.80, "email": 0.91}}},
+        {"id": "c", "eval": {"pass": False, "by_channel": {"linkedin": 0.99}}},
+    ]
+    assert route("linkedin", models)["id"] == "a"
+    assert route("Gmail", models)["id"] == "b"  # alias -> email
+    assert route("telegram", models) is None and route(None, models) is None

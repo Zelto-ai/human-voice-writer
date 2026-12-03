@@ -104,6 +104,16 @@ def _sample_across_channels(items: list[dict], limit: int) -> list[dict]:
     return out
 
 
+def channel_scores(outputs: dict[str, str], items: dict[str, dict], vocab: set[str]) -> dict[str, float]:
+    """Voice score per channel (same formula as system_scores), so humanize can route each channel to the
+    model that writes it best."""
+    by: dict[str, dict[str, str]] = {}
+    for mid, out in outputs.items():
+        if mid in items:
+            by.setdefault(items[mid]["channel"], {})[mid] = out
+    return {ch: system_scores(outs, items, vocab)["voice_score"] for ch, outs in by.items() if outs}
+
+
 # ---- run -----------------------------------------------------------------------------------
 def _run_path(model_id: str):
     return config.models_dir() / model_id / "eval.json"
@@ -176,7 +186,7 @@ def evaluate(model: str | None = None, limit: int = 30, judge_answers: dict | No
            "first_try_fact_lock": round(first_try / n, 3), "regen_fail_rate": round(regen_fail / n, 3),
            "scores": scores, "judge_key": key, "outputs": ft_out, "baseline_local": base_out,
            "baseline_task_ids": [t["id"] for t in btasks], "detector": detector_name(),
-           "fact_lock_failures": failures}
+           "fact_lock_failures": failures, "by_channel": channel_scores(ft_out, by_id, vocab)}
     _run_path(rec["id"]).write_text(json.dumps(run, indent=2, ensure_ascii=False))
     verdict = _verdict(rec, run, judge_acc=None, agent_base=None)
     _save_eval(rec, run, verdict)
@@ -279,7 +289,7 @@ def _save_eval(rec: dict, run: dict, verdict: dict) -> None:
     st = config.load_state()
     summary = {"at": run["at"], "pass": verdict["pass"], "checks": verdict["checks"],
                "voice_score": run["scores"]["fine-tune"]["voice_score"],
-               "judge_accuracy": run.get("judge_accuracy")}
+               "judge_accuracy": run.get("judge_accuracy"), "by_channel": run.get("by_channel", {})}
     for m in st.get("models", []):
         if m["id"] != rec["id"]:
             continue

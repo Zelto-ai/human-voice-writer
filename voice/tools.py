@@ -57,6 +57,15 @@ def voice_export(model: str | None = None, fmt: str = "gguf", quant: str = "Q4_K
     return export(model=model, fmt=fmt, quant=quant, ollama_name=ollama_name)
 
 
+def _routes(st: dict) -> dict:
+    """Which model humanize uses for each channel when no --model is given."""
+    from .humanize import route
+    chans = set()
+    for m in st.get("models", []):
+        chans |= set(((m.get("eval") or {}).get("by_channel") or {}))
+    return {ch: (route(ch, st.get("models", [])) or {}).get("id") for ch in sorted(chans)}
+
+
 def voice_status() -> dict[str, Any]:
     from .train import job_status
     st = config.load_state()
@@ -72,6 +81,7 @@ def voice_status() -> dict[str, Any]:
         "models": [{k: m.get(k) for k in ("id", "catalog_id", "minutes", "loss", "epochs", "eval")} for m in st.get("models", [])],
         "default_model": st.get("default_model"),
         "channels": _learned_channels(st),
+        "routes": _routes(st),
         "last_eval": st.get("last_eval"),
         "jobs": jobs,
     }

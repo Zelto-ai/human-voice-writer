@@ -13,9 +13,22 @@ from .prompts import SPLIT, messages, split_parts
 TEMPS = [0.7, 0.8, 0.9, 1.0, 0.6, 1.1]
 
 
-def resolve_model(model: str | None = None) -> dict | None:
+def route(channel: str | None, models: list[dict]) -> dict | None:
+    """The passing model with the best eval score on this channel, if any model was evaluated on it."""
+    if not channel:
+        return None
+    ch = ch_.normalize(channel)
+    scored = [m for m in models if (m.get("eval") or {}).get("pass") and ch in ((m.get("eval") or {}).get("by_channel") or {})]
+    return max(scored, key=lambda m: m["eval"]["by_channel"][ch]) if scored else None
+
+
+def resolve_model(model: str | None = None, channel: str | None = None) -> dict | None:
     st = config.load_state()
     models = st.get("models", [])
+    if not model:
+        routed = route(channel, models)
+        if routed:
+            return routed
     want = model or st.get("default_model")
     for m in reversed(models):
         if m["id"] == want or m["catalog_id"] == want:
@@ -69,7 +82,7 @@ def humanize(message: str, channel: str = "message", model: str | None = None, n
              context: list[str] | None = None, max_tries: int = 4) -> dict[str, Any]:
     if not message or not message.strip():
         return {"ok": False, "error": "empty message"}
-    rec = resolve_model(model)
+    rec = resolve_model(model, channel)
     if not rec:
         return {"ok": False, "error": "No trained model yet. Run the setup (voice_setup → voice_prepare → voice_train).",
                 "original": message}
