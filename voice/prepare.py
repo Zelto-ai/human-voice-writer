@@ -142,7 +142,8 @@ def prepare(
             continue
         key = _norm_key(text)
         if _id(t) in existing_ids:
-            continue  # already in the dataset from an earlier run
+            continue  # already in the dataset (an earlier run, or a near-duplicate copy of the same message)
+        existing_ids.add(_id(t))
         if key in raw_seen:
             counts["dropped_duplicate"] += 1
             continue
